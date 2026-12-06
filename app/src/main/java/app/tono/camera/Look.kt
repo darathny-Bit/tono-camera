@@ -37,44 +37,50 @@ data class Look(
     val shadowTint: Pair<Double, Double> = 0.0 to 0.0,
     val highlightTint: Pair<Double, Double> = 0.0 to 0.0,
     val mono: Boolean = false,
+    /** Extra hue turn for dark greens only (conifers, shade), toward olive. */
+    val darkGreenShiftDeg: Double = 0.0,
 ) {
     companion object {
         val NATURAL = Look(id = "natural", label = "Natural", identity = true)
 
-        /** Soft, film-like: gentle S-curve, lifted blacks, quiet greens, warm highlights. */
+        /**
+         * Classic: deep, dense shadows, soft warm highlight roll-off, quiet olive greens and
+         * natural skin. A rangefinder-print feel.
+         */
         val CLASSIC = Look(
             id = "classic", label = "Classic",
-            warmth = 0.02, saturation = 0.93, chromaKnee = 0.30,
+            warmth = 0.02, saturation = 0.95, chromaKnee = 0.30,
             bands = listOf(
-                HueBand(29.0, 30.0, 1.08, 3.0, 1.0),    // reds stay rich
-                HueBand(60.0, 25.0, 0.90, 0.0, 1.0),    // skin / orange
-                HueBand(110.0, 30.0, 0.97, -3.0, 1.0),  // yellow
-                HueBand(145.0, 35.0, 0.92, -4.0, 0.98), // greens, a touch toward olive
-                HueBand(195.0, 30.0, 0.88, 5.0, 1.0),   // cyan toward blue
-                HueBand(262.0, 30.0, 0.97, -2.0, 0.96), // deeper blues
-                HueBand(330.0, 35.0, 0.92, 0.0, 1.0),   // magenta
+                HueBand(29.0, 30.0, 1.08, 3.0, 1.0),     // reds stay rich
+                HueBand(60.0, 25.0, 0.90, 0.0, 0.96),    // skin / orange
+                HueBand(110.0, 30.0, 0.97, -4.0, 1.0),   // yellow
+                HueBand(145.0, 35.0, 0.88, -6.0, 0.97),  // greens toward olive
+                HueBand(195.0, 30.0, 0.88, 5.0, 1.0),    // cyan toward blue
+                HueBand(262.0, 30.0, 0.97, -2.0, 0.95),  // deeper blues
+                HueBand(330.0, 35.0, 0.92, 0.0, 1.0),    // magenta
             ),
-            // Tone curve works on OKLab lightness; pivot keeps mid grey where it was.
-            contrast = 4.2, pivot = 0.6114, black = 0.14, white = 0.985,
-            shadowTint = -0.004 to -0.006, highlightTint = 0.002 to 0.005,
+            // Curve on OKLab lightness: true blacks, highlights rolled off below paper white.
+            darkGreenShiftDeg = -12.0,
+            contrast = 5.5, pivot = 0.51, black = 0.02, white = 0.93,
+            shadowTint = -0.003 to -0.004, highlightTint = 0.004 to 0.016,
         )
 
-        /** Richer and punchier, but still with natural skin and calm greens. */
+        /** Vivid: richer colour and punch, deep shadows, warm but cleaner highlights. */
         val VIVID = Look(
             id = "vivid", label = "Vivid",
-            warmth = 0.01, saturation = 1.10, chromaKnee = 0.32,
+            warmth = 0.015, saturation = 1.15, chromaKnee = 0.32,
             bands = listOf(
                 HueBand(29.0, 30.0, 1.05, 2.0, 1.0),
-                HueBand(60.0, 25.0, 0.94, 0.0, 1.0),
+                HueBand(60.0, 25.0, 0.84, 0.0, 1.0),
                 HueBand(110.0, 30.0, 1.0, -2.0, 1.0),
-                HueBand(145.0, 35.0, 0.95, -4.0, 0.98),
+                HueBand(145.0, 35.0, 0.95, -6.0, 0.98),
                 HueBand(195.0, 30.0, 1.0, 3.0, 1.0),
                 HueBand(262.0, 30.0, 1.10, -2.0, 0.97),
                 HueBand(300.0, 30.0, 1.08, 0.0, 1.0),
                 HueBand(330.0, 35.0, 1.0, 0.0, 1.0),
             ),
-            contrast = 5.0, pivot = 0.5941, black = 0.12, white = 0.995,
-            shadowTint = -0.004 to -0.006, highlightTint = 0.001 to 0.003,
+            contrast = 5.0, pivot = 0.5649, black = 0.06, white = 0.97,
+            shadowTint = -0.004 to -0.006, highlightTint = 0.003 to 0.012,
         )
 
         /** Black and white with a slight red-filter response and deep contrast. */
@@ -132,11 +138,20 @@ data class Look(
             shift += w * band.hueShiftDeg
             lightMul *= 1 + w * cw * (band.light - 1)
         }
+        if (darkGreenShiftDeg != 0.0) {
+            val gd = ((hue - 145.0 + 540.0) % 360.0) - 180.0
+            val dark = ((0.62 - lum) / 0.25).coerceIn(0.0, 1.0)
+            shift += exp(-0.5 * (gd / 30.0).pow(2)) * dark * darkGreenShiftDeg
+        }
         val c2 = chromaKnee * tanh(chroma * satMul / chromaKnee)
         val h2 = (hue + shift * cw) * PI / 180.0
         val l2 = lum * lightMul
-        val a2 = c2 * cos(h2) + shadowTint.first * (1 - l2) + highlightTint.first * l2
-        val b2 = c2 * sin(h2) + shadowTint.second * (1 - l2) + highlightTint.second * l2
+        // Tints mostly colour the neutrals (greys, whites, blacks), not skin or foliage.
+        val skinD = ((hue - 60.0 + 540.0) % 360.0) - 180.0
+        val skinBump = exp(-0.5 * (skinD / 25.0).pow(2)) * (chroma / 0.02).coerceIn(0.0, 1.0)
+        val tw = (1 - 0.8 * cw) * (1 - 0.85 * skinBump)
+        val a2 = c2 * cos(h2) + tw * (shadowTint.first * (1 - l2) + highlightTint.first * l2)
+        val b2 = c2 * sin(h2) + tw * (shadowTint.second * (1 - l2) + highlightTint.second * l2)
 
         // Contrast on lightness only, so the S-curve doesn't push saturation around.
         val lc = curve(l2.coerceIn(0.0, 1.0))
