@@ -1,6 +1,7 @@
 package app.tono.camera
 
 import java.util.stream.IntStream
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.pow
@@ -102,8 +103,71 @@ class RawDeveloper(
         return (lin[yy * w + xx].toInt() and 0xFFFF) / LIN
     }
 
-    /** Malvar-He-Cutler demosaic at one site: camera RGB, linear. */
+    private val directional = Tuning.directionalDemosaic
+
+    /** Demosaic at one site: edge-directed colour-difference method, or Malvar-He-Cutler. */
     private fun demosaic(x: Int, y: Int, out: FloatArray) {
+        if (directional) demosaicDirectional(x, y, out) else demosaicMalvar(x, y, out)
+    }
+
+    /**
+     * Our own edge-directed demosaic (in the family of ratio/difference-corrected methods):
+     * green at red/blue sites is interpolated along the direction with the weaker gradient
+     * (blended continuously by the two gradients, with a second-order correction from the site's
+     * own colour), and red/blue are rebuilt from colour differences to nearby green, which keeps
+     * edges free of colour fringes and zipper artefacts better than a fixed kernel.
+     */
+    private fun greenAt(x: Int, y: Int): Float {
+        if (isGreen(x, y)) return at(x, y)
+        val c = at(x, y)
+        val wv = at(x - 1, y); val e = at(x + 1, y); val n = at(x, y - 1); val s = at(x, y + 1)
+        val w2 = at(x - 2, y); val e2 = at(x + 2, y); val n2 = at(x, y - 2); val s2 = at(x, y + 2)
+        val gradH = abs(wv - e) + abs(2 * c - w2 - e2) + 1e-6f
+        val gradV = abs(n - s) + abs(2 * c - n2 - s2) + 1e-6f
+        val gH = (wv + e) * 0.5f + (2 * c - w2 - e2) * 0.25f
+        val gV = (n + s) * 0.5f + (2 * c - n2 - s2) * 0.25f
+        // Weight each direction by the other's gradient (squared: decisive at real edges).
+        val wh = gradV * gradV; val wvv = gradH * gradH
+        val g = (gH * wh + gV * wvv) / (wh + wvv)
+        // Keep within the local green range (no overshoot halos).
+        val lo = minOf(minOf(wv, e), minOf(n, s)); val hi = maxOf(maxOf(wv, e), maxOf(n, s))
+        return g.coerceIn(lo - 0.25f * (hi - lo), hi + 0.25f * (hi - lo))
+    }
+
+    /** Simple green estimate (mean of the 4 neighbours) used for colour differences around a site. */
+    private fun greenMean(x: Int, y: Int): Float =
+        if (isGreen(x, y)) at(x, y) else (at(x - 1, y) + at(x + 1, y) + at(x, y - 1) + at(x, y + 1)) * 0.25f
+
+    private fun isGreen(x: Int, y: Int): Boolean = ((y and 1) == redY) != ((x and 1) == redX)
+
+    private fun demosaicDirectional(x: Int, y: Int, out: FloatArray) {
+        val isRedRow = (y and 1) == redY
+        val isRedCol = (x and 1) == redX
+        val g = greenAt(x, y)
+        if (isRedRow == isRedCol) {
+            // Red or blue site: the other colour sits on the four diagonals.
+            val c = at(x, y)
+            var d = 0f; var wsum = 0f
+            for ((dx, dy) in DIAG) {
+                val ox = x + dx; val oy = y + dy
+                // Diagonal pairs: trust the diagonal with the smaller change.
+                val grad = abs(at(ox, oy) - at(x - dx, y - dy)) + abs(c - at(x + 2 * dx, y + 2 * dy)) + 1e-6f
+                val wt = 1f / (grad * grad)
+                d += wt * (at(ox, oy) - greenMean(ox, oy)); wsum += wt
+            }
+            val other = g + d / wsum
+            if (isRedRow) { out[0] = c; out[1] = g; out[2] = other } else { out[0] = other; out[1] = g; out[2] = c }
+        } else {
+            // Green site: one colour left/right, the other above/below, from colour differences.
+            val horiz = g + ((at(x - 1, y) - greenMean(x - 1, y)) + (at(x + 1, y) - greenMean(x + 1, y))) * 0.5f
+            val vert = g + ((at(x, y - 1) - greenMean(x, y - 1)) + (at(x, y + 1) - greenMean(x, y + 1))) * 0.5f
+            out[1] = g
+            if (isRedRow) { out[0] = horiz; out[2] = vert } else { out[0] = vert; out[2] = horiz }
+        }
+    }
+
+    /** Malvar-He-Cutler demosaic at one site: camera RGB, linear. */
+    private fun demosaicMalvar(x: Int, y: Int, out: FloatArray) {
         val c = at(x, y)
         val isRedRow = (y and 1) == redY
         val isRedCol = (x and 1) == redX
@@ -350,13 +414,27 @@ class RawDeveloper(
         }
     }
 
+    /** Shoulder + sRGB encoding as a table over 0..ENC_MAX (12 steps per 1/1000): pow() per pixel was slow. */
+    private val encLut: ByteArray by lazy {
+        ByteArray(ENC_STEPS + 1) { i -> encDirect(i.toFloat() / ENC_STEPS * ENC_MAX).toByte() }
+    }
+
     private fun enc(v: Float): Int {
+        if (v <= 0f) return 0
+        if (v >= ENC_MAX) return encDirect(v)
+        return encLut[(v * (ENC_STEPS / ENC_MAX)).toInt()].toInt() and 0xFF
+    }
+
+    private fun encDirect(v: Float): Int {
         val s = shoulder(v.toDouble().coerceAtLeast(0.0))
         val c = if (s <= 0.0031308) 12.92 * s else 1.055 * s.pow(1 / 2.4) - 0.055
         return (c * 255 + 0.5).toInt().coerceIn(0, 255)
     }
 
     companion object {
+        private val DIAG = arrayOf(-1 to -1, 1 to -1, -1 to 1, 1 to 1)
+        private const val ENC_MAX = 8f
+        private const val ENC_STEPS = 96_000
         private const val LIN = 16384f
 
         /** Mean log of display-linear luminance over the centre of an sRGB ARGB image, for exposure matching. */

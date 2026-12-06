@@ -7,6 +7,8 @@ package app.tono.camera
 object Tuning {
     @Volatile var night = NightParams()
     @Volatile var superRes = SuperResParams()
+    /** RAW demosaic: our edge-directed colour-difference method (true) or Malvar-He-Cutler (false). */
+    @Volatile var directionalDemosaic = true
 }
 
 data class NightParams(
