@@ -25,7 +25,7 @@ object PhotoDeveloper {
     private val cubeCache = HashMap<String, FloatArray>()
 
     @Synchronized
-    private fun cubeFor(look: Look): FloatArray =
+    private fun cubeFor(look: ColourLook): FloatArray =
         cubeCache.getOrPut(look.id) { look.floatCube(LUT_SIZE) }
 
     suspend fun developAndSave(
@@ -33,7 +33,7 @@ object PhotoDeveloper {
         jpeg: ByteArray,
         rotationDegrees: Int,
         mirror: Boolean,
-        look: Look,
+        look: ColourLook,
     ): Pair<Uri, Bitmap> = withContext(Dispatchers.Default) {
         val opts = BitmapFactory.Options().apply {
             inMutable = true
@@ -57,6 +57,7 @@ object PhotoDeveloper {
         }
 
         if (!look.identity) applyCube(bitmap, cubeFor(look), LUT_SIZE)
+        if (look is FilmLook) applyTexture(bitmap, look.recipe)
 
         val uri = save(context, bitmap)
         copyExif(context, jpeg, uri)
@@ -83,6 +84,30 @@ object PhotoDeveloper {
                 }
             }
         }.awaitAll()
+    }
+
+    /** Film recipe grain, sharpness and clarity, after the colour cube. */
+    private suspend fun applyTexture(bitmap: Bitmap, recipe: FilmRecipe) = coroutineScope {
+        val w = bitmap.width
+        val h = bitmap.height
+        val tex = FilmTexture(recipe, w, h, seed = (System.nanoTime() and 0x7FFFFFFF).toInt())
+        if (!tex.active) return@coroutineScope
+        val stripes = Runtime.getRuntime().availableProcessors().coerceAtLeast(2) * 2
+        val rowsPer = (h + stripes - 1) / stripes
+        suspend fun eachStripe(block: (Int, IntArray) -> Unit) = (0 until stripes).map { s ->
+            async(Dispatchers.Default) {
+                val px = IntArray(w)
+                for (y in s * rowsPer until minOf(h, (s + 1) * rowsPer)) block(y, px)
+            }
+        }.awaitAll()
+        // Pass 1 reads brightness of the whole picture; pass 2 changes pixels, so neighbours are never half-updated.
+        eachStripe { y, px -> bitmap.getPixels(px, 0, w, 0, y, w, 1); tex.setLumaRow(y, px) }
+        tex.prepare()
+        eachStripe { y, px ->
+            bitmap.getPixels(px, 0, w, 0, y, w, 1)
+            tex.processRow(y, px)
+            bitmap.setPixels(px, 0, w, 0, y, w, 1)
+        }
     }
 
     /** Trilinear lookup into the packed float cube. */

@@ -23,9 +23,9 @@ data class HueBand(
 )
 
 data class Look(
-    val id: String,
-    val label: String,
-    val identity: Boolean = false,
+    override val id: String,
+    override val label: String,
+    override val identity: Boolean = false,
     val warmth: Double = 0.0,
     val saturation: Double = 1.0,
     val chromaKnee: Double = 0.3,
@@ -39,7 +39,7 @@ data class Look(
     val mono: Boolean = false,
     /** Extra hue turn for dark greens only (conifers, shade), toward olive. */
     val darkGreenShiftDeg: Double = 0.0,
-) {
+) : ColourLook {
     companion object {
         val NATURAL = Look(id = "natural", label = "Natural", identity = true)
 
@@ -95,7 +95,7 @@ data class Look(
     }
 
     /** Maps one sRGB colour (0..1 each) through the look. */
-    fun map(rIn: Double, gIn: Double, bIn: Double, out: DoubleArray) {
+    override fun map(rIn: Double, gIn: Double, bIn: Double, out: DoubleArray) {
         if (identity) {
             out[0] = rIn; out[1] = gIn; out[2] = bIn; return
         }
@@ -180,7 +180,7 @@ data class Look(
     }
 
     /** The look as a cube of ARGB ints, indexed [r][g][b], as Media3's SingleColorLut wants. */
-    fun cube(size: Int = 33): Array<Array<IntArray>> {
+    override fun cube(size: Int): Array<Array<IntArray>> {
         val out = DoubleArray(3)
         val n = (size - 1).toDouble()
         return Array(size) { ri ->
@@ -194,7 +194,7 @@ data class Look(
     }
 
     /** The same cube as packed floats for the CPU photo path: index ((r*N+g)*N+b)*3. */
-    fun floatCube(size: Int = 33): FloatArray {
+    override fun floatCube(size: Int): FloatArray {
         val out = DoubleArray(3)
         val n = (size - 1).toDouble()
         val data = FloatArray(size * size * size * 3)

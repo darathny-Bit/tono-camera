@@ -115,7 +115,8 @@ class MainActivity : AppCompatActivity() {
 
     private var mode = Mode.PHOTO
     private var lensFacing = CameraSelector.LENS_FACING_BACK
-    private var look: Look = Look.CLASSIC
+    private var look: ColourLook = Look.CLASSIC
+    private val recipes by lazy { RecipeStore(this) }
     private var flashMode = ImageCapture.FLASH_MODE_AUTO
     private var timerSeconds = 0
     private var lastUri: Uri? = null
@@ -151,7 +152,8 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
-        look = Look.byId(prefs.getString("look", Look.CLASSIC.id))
+        val savedLook = prefs.getString("look", Look.CLASSIC.id)
+        look = if (savedLook == FILM_LOOK) FilmLook(recipes.current()) else Look.byId(savedLook)
         flashMode = prefs.getInt("flash", ImageCapture.FLASH_MODE_AUTO)
         grid.visibility = if (prefs.getBoolean("grid", false)) View.VISIBLE else View.GONE
 
@@ -267,12 +269,27 @@ class MainActivity : AppCompatActivity() {
             }
             lookPicker.addView(chip)
         }
+        // Film recipes: opens the recipe list; the chip shows the recipe in use.
+        lookPicker.addView(TextView(this).apply {
+            val selected = look is FilmLook
+            text = getString(R.string.look_film)
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            setTextColor(if (selected) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
+            background = if (selected)
+                ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_chip_selected) else null
+            setOnClickListener {
+                lookPicker.visibility = View.GONE
+                RecipeSheet(this@MainActivity, recipes) { r -> setLook(FilmLook(r)) }.showPicker()
+            }
+        })
         btnLook.text = look.label
     }
 
-    private fun setLook(l: Look) {
+    private fun setLook(l: ColourLook) {
         look = l
-        prefs.edit().putString("look", l.id).apply()
+        prefs.edit().putString("look", if (l is FilmLook) FILM_LOOK else l.id).apply()
         buildLookPicker()
         applyLookToPreview()
     }
@@ -282,7 +299,7 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "Live look not working in the viewfinder: $reason", Toast.LENGTH_LONG).show()
     }
 
-    private fun lutFor(l: Look): SingleColorLut =
+    private fun lutFor(l: ColourLook): SingleColorLut =
         lutCache.getOrPut(l.id) { SingleColorLut.createFromCube(l.cube(33)) }
 
     private fun applyLookToPreview() {
@@ -971,5 +988,6 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "Tono"
+        private const val FILM_LOOK = "film"
     }
 }

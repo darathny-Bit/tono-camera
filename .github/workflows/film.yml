@@ -1,0 +1,29 @@
+name: Film recipe benchmark
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  film:
+    name: Film bases and recipes (JVM)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Film tests
+        run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.film.*'
+      - name: Show report
+        if: always()
+        run: cat app/build/reports/film/film-report.md >> "$GITHUB_STEP_SUMMARY" || echo "No film report" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: film-report
+          path: app/build/reports/film/
