@@ -87,6 +87,15 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/topBar" />
 
+    <app.tono.camera.LensVignetteView
+        android:id="@+id/lensVignette"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        app:layout_constraintBottom_toBottomOf="@id/preview"
+        app:layout_constraintEnd_toEndOf="@id/preview"
+        app:layout_constraintStart_toStartOf="@id/preview"
+        app:layout_constraintTop_toTopOf="@id/preview" />
+
     <app.tono.camera.GridOverlay
         android:id="@+id/grid"
         android:layout_width="0dp"
@@ -150,7 +159,7 @@
         android:id="@+id/lockBadge"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="56dp"
         android:background="@drawable/bg_chip_selected"
         android:paddingHorizontal="12dp"
         android:paddingVertical="4dp"
@@ -166,7 +175,7 @@
         android:id="@+id/updateBanner"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="56dp"
+        android:layout_marginTop="98dp"
         android:background="@drawable/bg_chip_selected"
         android:paddingHorizontal="14dp"
         android:paddingVertical="6dp"
@@ -177,12 +186,25 @@
         app:layout_constraintStart_toStartOf="@id/preview"
         app:layout_constraintTop_toTopOf="@id/preview" />
 
+    <!-- Lens style: off, or a simulated fast prime with its aperture -->
+    <LinearLayout
+        android:id="@+id/lensBar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_chip"
+        android:orientation="horizontal"
+        android:padding="4dp"
+        app:layout_constraintEnd_toEndOf="@id/preview"
+        app:layout_constraintStart_toStartOf="@id/preview"
+        app:layout_constraintTop_toTopOf="@id/preview" />
+
     <!-- Look picker, opened from the top bar chip -->
     <LinearLayout
         android:id="@+id/lookPicker"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="56dp"
         android:background="@drawable/bg_chip"
         android:orientation="horizontal"
         android:padding="4dp"

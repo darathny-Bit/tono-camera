@@ -37,6 +37,7 @@ object PhotoDeveloper {
         rotationDegrees: Int,
         mirror: Boolean,
         look: ColourLook,
+        lens: LensShot? = null,
     ): Pair<Uri, Bitmap> = withContext(Dispatchers.Default) {
         val opts = BitmapFactory.Options().apply {
             inMutable = true
@@ -59,11 +60,13 @@ object PhotoDeveloper {
             bitmap = rotated
         }
 
+        // Optics first, then the colour look: the lens draws the picture, the look develops it.
+        if (lens != null) applyLens(context, bitmap, lens)
         if (!look.identity) applyCube(bitmap, cubeFor(look), LUT_SIZE)
         if (look is FilmLook) applyTexture(bitmap, look.recipe, 0.0)
 
         val uri = save(context, bitmap)
-        copyExif(context, jpeg, uri)
+        copyExif(context, jpeg, uri, lens)
         val thumb = Bitmap.createScaledBitmap(bitmap, 240, 240 * bitmap.height / bitmap.width, true)
         bitmap.recycle()
         uri to thumb
@@ -83,6 +86,7 @@ object PhotoDeveloper {
         zoom: Double,
         mirror: Boolean,
         keepDng: Boolean,
+        lens: LensShot? = null,
     ): Pair<Uri, Bitmap> = withContext(Dispatchers.Default) {
         val jpegBytes = jpeg.readBytes()
         val small = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size, BitmapFactory.Options().apply { inSampleSize = 8 })
@@ -126,13 +130,14 @@ object PhotoDeveloper {
             bitmap = rotated
         }
 
+        if (lens != null) applyLens(context, bitmap, lens)
         val look = FilmLook(recipe, fromRaw = true)
         applyCube(bitmap, cubeFor(look), LUT_SIZE)
         // Raw data has had none of the phone's sharpening, so add a little before the recipe's own.
         applyTexture(bitmap, recipe, 0.45)
 
         val uri = save(context, bitmap)
-        copyExif(context, jpegBytes, uri)
+        copyExif(context, jpegBytes, uri, lens)
         if (keepDng) saveDng(context, dng)
         val thumb = Bitmap.createScaledBitmap(bitmap, 240, 240 * bitmap.height / bitmap.width, true)
         bitmap.recycle()
@@ -174,6 +179,43 @@ object PhotoDeveloper {
             }
         }.awaitAll()
     }
+
+    /** Depth of field, bokeh, corner darkening and glow of a simulated lens. */
+    private suspend fun applyLens(context: Context, bitmap: Bitmap, lens: LensShot) = coroutineScope {
+        val started = android.os.SystemClock.elapsedRealtime()
+        val w = bitmap.width
+        val h = bitmap.height
+        val depth = DepthEstimator.estimate(context, bitmap)
+        val depthMs = android.os.SystemClock.elapsedRealtime() - started
+        val (ww, wh) = LensRenderer.workSize(w, h)
+        val small = Bitmap.createScaledBitmap(bitmap, ww, wh, true)
+        val work = IntArray(ww * wh)
+        small.getPixels(work, 0, ww, 0, 0, ww, wh)
+        if (small !== bitmap) small.recycle()
+        val field = LensRenderer.prepare(work, ww, wh, depth, lens)
+        val composer = field.composer(w, h)
+        val stripes = Runtime.getRuntime().availableProcessors().coerceAtLeast(2) * 2
+        val rowsPer = (h + stripes - 1) / stripes
+        (0 until stripes).map { s ->
+            async(Dispatchers.Default) {
+                val px = IntArray(w)
+                for (y in s * rowsPer until minOf(h, (s + 1) * rowsPer)) {
+                    bitmap.getPixels(px, 0, w, 0, y, w, 1)
+                    composer.row(y, px)
+                    bitmap.setPixels(px, 0, w, 0, y, w, 1)
+                }
+            }
+        }.awaitAll()
+        val totalMs = android.os.SystemClock.elapsedRealtime() - started
+        lastLensNote = "${lens.style.label} f/${LensStyle.formatAperture(lens.aperture)}: " +
+            (if (field.hasBlur) "focus on ${field.plan?.how}" else "no blur (${field.plan?.how ?: "no depth"})") +
+            ", depth $depthMs ms, total $totalMs ms"
+        android.util.Log.i("TonoTiming", "lens $lastLensNote")
+    }
+
+    /** What the last lens photo did, for the settings dialog. */
+    @Volatile var lastLensNote: String = "no lens photo yet"
+        private set
 
     /** Film recipe grain, sharpness and clarity, after the colour cube. */
     private suspend fun applyTexture(bitmap: Bitmap, recipe: FilmRecipe, baseSharpen: Double) = coroutineScope {
@@ -236,13 +278,21 @@ object PhotoDeveloper {
         ExifInterface.TAG_EXPOSURE_BIAS_VALUE,
     )
 
-    private fun copyExif(context: Context, jpeg: ByteArray, uri: Uri) {
+    private fun copyExif(context: Context, jpeg: ByteArray, uri: Uri, lens: LensShot? = null) {
         try {
             val src = ExifInterface(ByteArrayInputStream(jpeg))
             context.contentResolver.openFileDescriptor(uri, "rw")?.use { pfd ->
                 val dst = ExifInterface(pfd.fileDescriptor)
                 for (tag in EXIF_TAGS) src.getAttribute(tag)?.let { dst.setAttribute(tag, it) }
                 dst.setAttribute(ExifInterface.TAG_SOFTWARE, "Tono")
+                if (lens != null) {
+                    // The framing is a real crop to this focal length; the aperture is simulated.
+                    dst.setAttribute(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, lens.style.focalMm.toInt().toString())
+                    dst.setAttribute(
+                        ExifInterface.TAG_IMAGE_DESCRIPTION,
+                        "Tono ${lens.style.label} at f/${LensStyle.formatAperture(lens.aperture)} (simulated lens)",
+                    )
+                }
                 dst.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
                 dst.saveAttributes()
             }
