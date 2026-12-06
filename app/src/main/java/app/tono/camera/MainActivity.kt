@@ -588,6 +588,7 @@ class MainActivity : AppCompatActivity() {
         // Night and Rich stack RAW frames when the lens offers RAW; then the phone's own night mode is not used.
         // Standard shots (12 MP) and super-res (25/50 MP) both start from RAW frames.
         val photoStackWanted = mode == Mode.PHOTO && activeLens() == null && look !is FilmLook &&
+            (resLevel() == 0 || Tuning.superRes.useRaw) &&
             !(resLevel() == 2 && maxRes != null)
         val stackRaw = rawStackEnabled && (mode == Mode.NIGHT || (mode == Mode.PHOTO && (richActive() || photoStackWanted))) &&
             rawSupported(provider, baseSelector)

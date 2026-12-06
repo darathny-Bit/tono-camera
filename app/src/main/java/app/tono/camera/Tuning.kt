@@ -26,17 +26,17 @@ data class NightParams(
     /** Tiles whose weight falls below this are dropped. */
     val ghostMinWeight: Float = 0.079f,
     // Denoise
-    val chromaRadius: Int = 6,
+    val chromaRadius: Int = 5,
     val lumaRadius: Int = 3,
     /** Guided-filter eps = (k * sigma * (bias - mean/255))^2 for the fine pass. */
     val lumaEpsK: Float = 1.39f,
     val lumaEpsBias: Float = 1.6f,
     val lumaBlendBase: Float = 1.0f,
-    val lumaBlendDark: Float = 0.314f,
+    val lumaBlendDark: Float = 0.498f,
     /** Wide pass for low-frequency blotches. */
     val wideEpsK: Float = 1.007f,
     val wideEpsBias: Float = 1.8f,
-    val wideBlendBase: Float = 0.101f,
+    val wideBlendBase: Float = 0.054f,
     val wideBlendDark: Float = 0.5f,
     // Tone (HDR and Rich)
     val hdrCompress: Float = 0.55f,
@@ -50,17 +50,19 @@ data class NightParams(
     /** Small-radius local contrast for Photo and Rich. */
     val microContrast: Float = 0.40f,
     /** Exposure-fusion local tone mapping strength (0 = off). HDR toggle uses its own stronger map. */
-    val fusionPhoto: Float = 0.5f,
+    val fusionPhoto: Float = 0.35f,
     val fusionRich: Float = 0.7f,
     val fusionNight: Float = 0.6f,
     /** Tone fusion: guided-fit eps (smaller = gain hugs edges more), darkening share and floor. */
     val fusionEps: Float = 0.006f,
-    val fusionDarken: Float = 0.5f,
-    val fusionFloor: Float = 0.85f,
+    val fusionDarken: Float = 0.3f,
+    val fusionFloor: Float = 1.0f,
+    /** Box radius (1/4-size pixels) of the edge-aware gain fit. */
+    val fusionRadius: Int = 3,
     /** Night only: run the neural denoiser when the merged picture's noise (sigma, 0..255) is at least this. */
-    val neuralSigma: Float = 1.5f,
+    val neuralSigma: Float = 5.0f,
     /** Strength of the usual filters after the neural pass (1 = unchanged). */
-    val neuralFilterScale: Float = 0.4f,
+    val neuralFilterScale: Float = 1.0f,
     // Sharpen
     val sharpenThresholdSigma: Float = 2.5f,
     val sharpenAmount: Float = 0.32f,
@@ -77,4 +79,6 @@ data class SuperResParams(
     /** RAW super-res: Gaussian splat width (output px) and sharpening (RAW has no phone sharpening). */
     val rawSplatSigma: Float = 0.6f,
     val rawSharpenAmount: Float = 1.0f,
+    /** 25/50 MP from RAW frames. Off: JPEG super-res, which currently scores better. */
+    val useRaw: Boolean = false,
 )
