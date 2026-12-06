@@ -52,7 +52,7 @@ data class SuperResParams(
     val frames: Int = 8,
     val scale: Int = 2,
     val midScale: Float = 1.4142f,
-    val midFrames: Int = 4,
+    val midFrames: Int = 6,
     /** Frames shifted more than this fraction of the width/height are left out. */
     val maxShiftFraction: Float = 0.03f,
     val sharpenAmount: Float = 0.6f,
