@@ -172,11 +172,13 @@ class MainActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
         bindViews()
+        setupQuickPanel()
 
         val root = findViewById<View>(R.id.root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.updatePadding(top = bars.top, bottom = bars.bottom)
+            // Keep controls clear of the status bar, the camera cutout and curved screen edges.
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.updatePadding(left = bars.left, top = bars.top, right = bars.right, bottom = bars.bottom)
             insets
         }
 
@@ -1714,6 +1716,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------------------------------------------------------------- updates
+
+    private fun setupQuickPanel() {
+        val panel = findViewById<View>(R.id.quickPanel)
+        val more = findViewById<View>(R.id.btnMore)
+        more.setOnClickListener {
+            val open = panel.visibility != View.VISIBLE
+            panel.visibility = if (open) View.VISIBLE else View.GONE
+            more.animate().rotation(if (open) 180f else 0f).setDuration(180).start()
+        }
+    }
 
     private fun setupUpdates() {
         findViewById<View>(R.id.btnSettings).setOnClickListener { showUpdateDialog() }

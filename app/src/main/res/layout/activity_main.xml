@@ -13,7 +13,7 @@
         android:layout_height="56dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="6dp"
+        android:paddingHorizontal="18dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
@@ -29,6 +29,51 @@
             style="@style/TopIcon"
             android:contentDescription="@string/flash"
             android:src="@drawable/ic_flash_auto" />
+
+        <ImageButton
+            android:id="@+id/btnMore"
+            style="@style/TopIcon"
+            android:contentDescription="More settings"
+            android:src="@drawable/ic_expand" />
+
+        <!-- The look chip takes whatever room is left and shortens its label rather than spilling off-screen. -->
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1">
+
+            <TextView
+                android:id="@+id/btnLook"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_gravity="end|center_vertical"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:background="@drawable/bg_chip"
+                android:contentDescription="@string/look"
+                android:drawablePadding="6dp"
+                android:gravity="center"
+                android:paddingHorizontal="14dp"
+                android:textColor="@color/fg"
+                android:textSize="14sp"
+                app:drawableStartCompat="@drawable/ic_palette" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- Quick settings drop-down (chevron in the top bar): timer, grid, white balance, size, HDR, Rich. -->
+    <LinearLayout
+        android:id="@+id/quickPanel"
+        android:layout_width="0dp"
+        android:layout_height="56dp"
+        android:background="#CC000000"
+        android:elevation="4dp"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/topBar">
 
         <FrameLayout
             android:layout_width="48dp"
@@ -105,29 +150,6 @@
             android:textSize="11sp"
             android:textStyle="bold"
             android:visibility="gone" />
-
-        <!-- The look chip takes whatever room is left and shortens its label rather than spilling off-screen. -->
-        <FrameLayout
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1">
-
-            <TextView
-                android:id="@+id/btnLook"
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:layout_gravity="end|center_vertical"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:background="@drawable/bg_chip"
-                android:contentDescription="@string/look"
-                android:drawablePadding="6dp"
-                android:gravity="center"
-                android:paddingHorizontal="14dp"
-                android:textColor="@color/fg"
-                android:textSize="14sp"
-                app:drawableStartCompat="@drawable/ic_palette" />
-        </FrameLayout>
     </LinearLayout>
 
     <!-- Viewfinder -->
