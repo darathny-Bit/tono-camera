@@ -1,6 +1,11 @@
 name: Optimise Night and SuperRes settings
 
 on:
+  # Also runs when the optimiser itself changes, so its results show on that pull request.
+  pull_request:
+    paths:
+      - "app/src/androidTest/java/qa/opt/**"
+      - ".github/workflows/optimise.yml"
   workflow_dispatch:
     inputs:
       rounds:
