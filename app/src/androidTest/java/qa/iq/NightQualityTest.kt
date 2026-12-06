@@ -47,7 +47,7 @@ class NightQualityTest {
             (kotlin.math.abs(rg - gr) / gr + kotlin.math.abs(bg - gb) / gb) / 2
         }.average()
 
-    @Test fun nightMergeImprovesNoiseKeepsDetailAndColour() = runBlocking {
+    @Test fun nightMergeImprovesNoiseKeepsDetailAndColour() = runBlocking<Unit> {
         val report = QaReport("night-quality")
         val rnd = Random(42)
         val shakes = TestScene.handShake(FRAMES, rnd)
@@ -84,7 +84,7 @@ class NightQualityTest {
         assertTrue("Night quality: " + report.failures.joinToString("; "), ok)
     }
 
-    @Test fun nightMergeDoesNotGhostMovingSubjects() = runBlocking {
+    @Test fun nightMergeDoesNotGhostMovingSubjects() = runBlocking<Unit> {
         val report = QaReport("night-ghosting")
         val rnd = Random(7)
         val size = (W * 0.05).toInt()

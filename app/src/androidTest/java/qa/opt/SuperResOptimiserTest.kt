@@ -16,7 +16,7 @@ import kotlin.random.Random
 /** Sweeps SuperRes sharpening for the most real detail without extra noise or halos. Run like NightOptimiserTest. */
 @RunWith(AndroidJUnit4::class)
 class SuperResOptimiserTest {
-    @Test fun optimiseSuperResSharpening() = runBlocking {
+    @Test fun optimiseSuperResSharpening() = runBlocking<Unit> {
         val report = QaReport("superres-optimiser")
         val w = 800; val h = 600
         val scene = TestScene(w, h); val rnd = Random(3)

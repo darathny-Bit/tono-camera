@@ -35,7 +35,7 @@ class NightOptimiserTest {
         Knob("chromaRadius", 3f, 16f, { it.chromaRadius.toFloat() }) { p, v -> p.copy(chromaRadius = v.toInt()) },
     )
 
-    @Test fun optimiseNight() = runBlocking {
+    @Test fun optimiseNight() = runBlocking<Unit> {
         val report = QaReport("night-optimiser")
         val args = InstrumentationRegistry.getArguments()
         val rounds = args.getString("rounds")?.toIntOrNull() ?: 2

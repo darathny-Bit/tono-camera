@@ -21,7 +21,7 @@ class SuperResQualityTest {
     private val w = 1200; private val h = 900
     private val scene by lazy { TestScene(w, h) }
 
-    private fun run(scale: Float, frames: Int, name: String) = runBlocking {
+    private fun run(scale: Float, frames: Int, name: String) = runBlocking<Unit> {
         val report = QaReport("superres-$name")
         val rnd = Random(3)
         val burst = TestScene.handShake(frames, rnd, amp = 2.5f).map { (sx, sy) -> scene.frame(sx, sy, 1f, 0.01f, 0.004f, rnd) }

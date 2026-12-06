@@ -52,6 +52,10 @@ abstract class UiTestBase {
         savedUris.forEach { runCatching { ctx.contentResolver.delete(it, null, null) } }
     }
 
+    /** CI emulators are several times slower than a phone at camera work. */
+    protected val onEmulator = android.os.Build.HARDWARE.let { it.contains("ranchu") || it.contains("goldfish") }
+    protected fun slow(ms: Long) = if (onEmulator) ms * 3 else ms
+
     protected fun waitFor(ms: Long, cond: () -> Boolean): Boolean {
         val end = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < end) { if (cond()) return true; Thread.sleep(25) }

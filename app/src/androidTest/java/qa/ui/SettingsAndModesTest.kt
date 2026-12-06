@@ -72,7 +72,7 @@ class SettingsAndModesTest : UiTestBase() {
             val parent = g.parent as ViewGroup
             Pair(screen.contains(rect) && g.width > 0 && g.height > 0, parent.indexOfChild(g) == parent.childCount - 1)
         }
-        val saved = waitFor(90_000) { savedUris.isNotEmpty() }
+        val saved = waitFor(slow(60_000)) { savedUris.isNotEmpty() }
         val gone = waitFor(5000) { onUi { a -> !a.findViewById<View>(R.id.nightGuide).isShown } }
         val ok = listOf(
             r.check("Night guide graphics appear within 1.5 s of pressing the shutter", shown),
@@ -90,10 +90,10 @@ class SettingsAndModesTest : UiTestBase() {
         val r = report("ui-video")
         selectMode(modeLabels().first { it.contains("video", true) })
         onUi { it.findViewById<View>(R.id.shutter).performClick() }
-        val recording = waitFor(4000) { onUi { a -> a.findViewById<View>(R.id.recTime).isShown } }
+        val recording = waitFor(slow(3000)) { onUi { a -> a.findViewById<View>(R.id.recTime).isShown } }
         Thread.sleep(2000)
         onUi { it.findViewById<View>(R.id.shutter).performClick() }
-        val stopped = waitFor(5000) { onUi { a -> !a.findViewById<View>(R.id.recTime).isShown } }
+        val stopped = waitFor(slow(4000)) { onUi { a -> !a.findViewById<View>(R.id.recTime).isShown } }
         val ok = r.check("Recording timer shows while recording", recording) && r.check("Recording stops", stopped)
         assertTrue(r.failures.joinToString("\n"), ok)
     }
