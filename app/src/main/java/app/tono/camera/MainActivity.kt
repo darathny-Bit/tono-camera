@@ -1115,6 +1115,10 @@ class MainActivity : AppCompatActivity() {
             takeMaxResPhoto()
             return
         }
+        if (superResActive()) {
+            takeSuperResPhoto(ic)
+            return
+        }
         val film = look as? FilmLook
         if (film != null && ic.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG) {
             takeRawPhoto(ic, film)
@@ -1202,6 +1206,52 @@ class MainActivity : AppCompatActivity() {
                 bindCamera()
                 busy = false
                 Toast.makeText(this@MainActivity, "50 MP shot failed: ${t.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** High resolution from several handheld frames (see SuperRes). */
+    private fun takeSuperResPhoto(ic: ImageCapture) {
+        busy = true
+        val shot = CaptureTimings.shutterPressed()
+        val chosenLook = look
+        blink()
+        countdown.textSize = 26f
+        countdown.text = getString(R.string.night_hold)
+        countdown.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            try {
+                val frames = ArrayList<ByteArray>()
+                var rotation = 0
+                for (i in 0 until SuperRes.FRAMES) {
+                    val (bytes, rot) = captureJpeg(ic)
+                    if (frames.isEmpty()) rotation = rot
+                    frames.add(bytes)
+                    shutter.progress = 0.5f * (i + 1) / SuperRes.FRAMES
+                }
+                CaptureTimings.captured(shot)
+                countdown.text = "Processing…"
+                val merged = SuperRes.merge(frames) { p ->
+                    runOnUiThread { shutter.progress = 0.5f + 0.5f * p }
+                }
+                busy = false
+                shutter.progress = -1f
+                countdown.visibility = View.GONE
+                countdown.textSize = 96f
+                shutterTick()
+                val (uri, thumb) = PhotoDeveloper.developStackedAndSave(
+                    applicationContext, merged, frames[0], rotation, false, chosenLook
+                )
+                CaptureTimings.saved(shot, uri)
+                lastUri = uri
+                showThumb(thumb)
+            } catch (t: Throwable) {
+                Log.e(TAG, "High-res capture failed", t)
+                shutter.progress = -1f
+                countdown.visibility = View.GONE
+                countdown.textSize = 96f
+                busy = false
+                Toast.makeText(this@MainActivity, "High-res photo failed: ${t.message}", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -1608,6 +1658,12 @@ class MainActivity : AppCompatActivity() {
             lens == Lens.MAIN && lensFacing == CameraSelector.LENS_FACING_BACK &&
             imageCapture?.outputFormat != ImageCapture.OUTPUT_FORMAT_RAW_JPEG
 
+    /** No full-sensor route: build the extra resolution from several frames instead. */
+    private fun superResActive(): Boolean =
+        mode == Mode.PHOTO && hiResWanted() && maxRes == null && maxResCheckedFor != null &&
+            activeLens() == null && lens == Lens.MAIN && lensFacing == CameraSelector.LENS_FACING_BACK &&
+            imageCapture?.outputFormat != ImageCapture.OUTPUT_FORMAT_RAW_JPEG
+
     private fun checkMaxRes() {
         if (lensFacing != CameraSelector.LENS_FACING_BACK || lens != Lens.MAIN) return
         val id = mainCameraId() ?: return
@@ -1621,7 +1677,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateResLabel() {
         checkMaxRes()
-        val size = if (maxResActive()) maxRes!!.size else imageCapture?.resolutionInfo?.resolution
+        val base = imageCapture?.resolutionInfo?.resolution
+        val size = when {
+            maxResActive() -> maxRes!!.size
+            superResActive() && base != null -> Size(base.width * SuperRes.SCALE, base.height * SuperRes.SCALE)
+            else -> base
+        }
         btnRes.visibility = if (mode == Mode.PHOTO && size != null) View.VISIBLE else View.GONE
         if (size == null) return
         val mp = (size.width.toLong() * size.height / 1_000_000.0).roundToInt()
@@ -1631,7 +1692,7 @@ class MainActivity : AppCompatActivity() {
             pendingResToast = false
             val note = when {
                 hiResWanted() && activeLens() != null -> " (lens styles use the standard size)"
-                hiResWanted() && maxRes == null -> ". Your phone isn't offering its 50 MP mode to apps; details under the sliders icon"
+                superResActive() -> ", built from ${SuperRes.FRAMES} frames (hold still for a moment)"
                 else -> ""
             }
             Toast.makeText(this, "Photos at ${size.width}×${size.height}, $mp MP$note", Toast.LENGTH_SHORT).show()

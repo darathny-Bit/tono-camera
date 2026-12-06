@@ -99,7 +99,9 @@ object PhotoDeveloper {
             ExifInterface(ByteArrayInputStream(exifJpeg)).rotationDegrees
         } catch (_: Exception) { 0 }
         val turn = if (exifRotation != 0) exifRotation else rotationDegrees
-        if (turn != 0 || mirror) {
+        // Large frames are turned with an EXIF tag rather than copied.
+        val turnInExif = !mirror && turn != 0 && bitmap.width.toLong() * bitmap.height > 20_000_000L
+        if (!turnInExif && (turn != 0 || mirror)) {
             val m = Matrix()
             m.postRotate(turn.toFloat())
             if (mirror) m.postScale(-1f, 1f)
@@ -110,9 +112,12 @@ object PhotoDeveloper {
         if (!look.identity) applyCube(bitmap, cubeFor(look), LUT_SIZE)
         if (look is FilmLook) applyTexture(bitmap, look.recipe, 0.0)
         val uri = save(context, bitmap)
-        copyExif(context, exifJpeg, uri, null, 0)
-        val thumb = Bitmap.createScaledBitmap(bitmap, 240, 240 * bitmap.height / bitmap.width, true)
+        copyExif(context, exifJpeg, uri, null, if (turnInExif) turn else 0)
+        var thumb = Bitmap.createScaledBitmap(bitmap, 240, 240 * bitmap.height / bitmap.width, true)
         bitmap.recycle()
+        if (turnInExif) {
+            thumb = Bitmap.createBitmap(thumb, 0, 0, thumb.width, thumb.height, Matrix().apply { postRotate(turn.toFloat()) }, true)
+        }
         uri to thumb
     } }
 
