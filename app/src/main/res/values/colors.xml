@@ -1,0 +1,9 @@
+<resources>
+    <color name="bg">#FF000000</color>
+    <color name="fg">#FFFFFFFF</color>
+    <color name="fg_dim">#B3FFFFFF</color>
+    <color name="accent">#FFF2C879</color>
+    <color name="chip_bg">#66000000</color>
+    <color name="rec">#FFE5483D</color>
+    <color name="launcher_bg">#FF151515</color>
+</resources>

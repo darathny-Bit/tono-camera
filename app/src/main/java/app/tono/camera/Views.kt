@@ -1,0 +1,132 @@
+package app.tono.camera
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.util.AttributeSet
+import android.view.View
+import android.view.animation.DecelerateInterpolator
+
+private fun View.dp(v: Float) = v * resources.displayMetrics.density
+
+/** Rule-of-thirds grid over the viewfinder. */
+class GridOverlay @JvmOverloads constructor(
+    context: Context, attrs: AttributeSet? = null,
+) : View(context, attrs) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x80FFFFFF.toInt()
+        strokeWidth = dp(1f)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        for (i in 1..2) {
+            canvas.drawLine(w * i / 3, 0f, w * i / 3, h, paint)
+            canvas.drawLine(0f, h * i / 3, w, h * i / 3, paint)
+        }
+    }
+}
+
+/** Focus ring that shrinks into place where you tap. */
+class FocusRing @JvmOverloads constructor(
+    context: Context, attrs: AttributeSet? = null,
+) : View(context, attrs) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.WHITE
+        strokeWidth = dp(2f)
+    }
+    private var cx = 0f
+    private var cy = 0f
+    private var radius = 0f
+    private var alphaNow = 0f
+    private var anim: ValueAnimator? = null
+
+    fun show(x: Float, y: Float, locked: Boolean = false) {
+        cx = x; cy = y
+        paint.color = if (locked) context.getColor(R.color.accent) else Color.WHITE
+        anim?.cancel()
+        anim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1600
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                val t = it.animatedValue as Float
+                radius = dp(44f) - dp(10f) * minOf(1f, t * 4f)
+                alphaNow = if (locked) 1f else if (t < 0.7f) 1f else (1f - t) / 0.3f
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    fun hide() {
+        anim?.cancel()
+        alphaNow = 0f
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (alphaNow <= 0f) return
+        paint.alpha = (alphaNow * 255).toInt()
+        canvas.drawCircle(cx, cy, radius, paint)
+        canvas.drawCircle(cx, cy, dp(2.5f), paint)
+    }
+}
+
+/** Big round shutter: white for photos, red for video, a rounded square while recording. */
+class ShutterButton @JvmOverloads constructor(
+    context: Context, attrs: AttributeSet? = null,
+) : View(context, attrs) {
+    enum class Style { PHOTO, VIDEO, RECORDING }
+
+    var style: Style = Style.PHOTO
+        set(value) { field = value; invalidate() }
+
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.WHITE
+        strokeWidth = dp(4f)
+    }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var pressScale = 1f
+    private val rect = RectF()
+
+    init {
+        isClickable = true
+        isFocusable = true
+    }
+
+    override fun setPressed(pressed: Boolean) {
+        super.setPressed(pressed)
+        pressScale = if (pressed) 0.88f else 1f
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val cx = width / 2f
+        val cy = height / 2f
+        val outer = minOf(cx, cy) - ring.strokeWidth
+        canvas.drawCircle(cx, cy, outer, ring)
+        val inner = (outer - dp(7f)) * pressScale
+        when (style) {
+            Style.PHOTO -> {
+                fill.color = Color.WHITE
+                canvas.drawCircle(cx, cy, inner, fill)
+            }
+            Style.VIDEO -> {
+                fill.color = context.getColor(R.color.rec)
+                canvas.drawCircle(cx, cy, inner, fill)
+            }
+            Style.RECORDING -> {
+                fill.color = context.getColor(R.color.rec)
+                val s = inner * 0.55f
+                rect.set(cx - s, cy - s, cx + s, cy + s)
+                canvas.drawRoundRect(rect, dp(6f), dp(6f), fill)
+            }
+        }
+    }
+}

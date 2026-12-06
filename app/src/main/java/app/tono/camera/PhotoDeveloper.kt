@@ -1,0 +1,157 @@
+package app.tono.camera
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.exifinterface.media.ExifInterface
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Applies a look to a full-resolution JPEG and saves it to the gallery. */
+object PhotoDeveloper {
+    private const val LUT_SIZE = 33
+    private val cubeCache = HashMap<String, FloatArray>()
+
+    @Synchronized
+    private fun cubeFor(look: Look): FloatArray =
+        cubeCache.getOrPut(look.id) { look.floatCube(LUT_SIZE) }
+
+    suspend fun developAndSave(
+        context: Context,
+        jpeg: ByteArray,
+        rotationDegrees: Int,
+        mirror: Boolean,
+        look: Look,
+    ): Pair<Uri, Bitmap> = withContext(Dispatchers.Default) {
+        val opts = BitmapFactory.Options().apply {
+            inMutable = true
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        var bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, opts)
+            ?: error("Could not decode photo")
+
+        // CameraX tells us how far to turn the frame; the JPEG may also carry an EXIF orientation.
+        val exifRotation = try {
+            ExifInterface(ByteArrayInputStream(jpeg)).rotationDegrees
+        } catch (_: Exception) { 0 }
+        val turn = if (exifRotation != 0) exifRotation else rotationDegrees
+        if (turn != 0 || mirror) {
+            val m = Matrix()
+            m.postRotate(turn.toFloat())
+            if (mirror) m.postScale(-1f, 1f)
+            val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, m, true)
+            if (rotated !== bitmap) bitmap.recycle()
+            bitmap = rotated
+        }
+
+        if (!look.identity) applyCube(bitmap, cubeFor(look), LUT_SIZE)
+
+        val uri = save(context, bitmap)
+        copyExif(context, jpeg, uri)
+        val thumb = Bitmap.createScaledBitmap(bitmap, 240, 240 * bitmap.height / bitmap.width, true)
+        bitmap.recycle()
+        uri to thumb
+    }
+
+    private suspend fun applyCube(bitmap: Bitmap, cube: FloatArray, n: Int) = coroutineScope {
+        val w = bitmap.width
+        val h = bitmap.height
+        val stripes = Runtime.getRuntime().availableProcessors().coerceAtLeast(2) * 2
+        val rowsPer = (h + stripes - 1) / stripes
+        (0 until stripes).map { s ->
+            async(Dispatchers.Default) {
+                val y0 = s * rowsPer
+                val y1 = minOf(h, y0 + rowsPer)
+                if (y0 >= y1) return@async
+                val px = IntArray(w)
+                for (y in y0 until y1) {
+                    bitmap.getPixels(px, 0, w, 0, y, w, 1)
+                    for (x in 0 until w) px[x] = lookup(px[x], cube, n)
+                    bitmap.setPixels(px, 0, w, 0, y, w, 1)
+                }
+            }
+        }.awaitAll()
+    }
+
+    /** Trilinear lookup into the packed float cube. */
+    private fun lookup(argb: Int, cube: FloatArray, n: Int): Int {
+        val scale = (n - 1) / 255f
+        val fr = ((argb shr 16) and 0xFF) * scale
+        val fg = ((argb shr 8) and 0xFF) * scale
+        val fb = (argb and 0xFF) * scale
+        val r0 = minOf(fr.toInt(), n - 2); val dr = fr - r0
+        val g0 = minOf(fg.toInt(), n - 2); val dg = fg - g0
+        val b0 = minOf(fb.toInt(), n - 2); val db = fb - b0
+        var r = 0f; var g = 0f; var b = 0f
+        for (i in 0..1) {
+            val wr = if (i == 0) 1 - dr else dr
+            for (j in 0..1) {
+                val wg = if (j == 0) 1 - dg else dg
+                for (k in 0..1) {
+                    val wb = if (k == 0) 1 - db else db
+                    val w = wr * wg * wb
+                    val idx = (((r0 + i) * n + (g0 + j)) * n + (b0 + k)) * 3
+                    r += w * cube[idx]; g += w * cube[idx + 1]; b += w * cube[idx + 2]
+                }
+            }
+        }
+        return (0xFF shl 24) or (to255(r) shl 16) or (to255(g) shl 8) or to255(b)
+    }
+
+    private fun to255(v: Float) = (v * 255f + 0.5f).toInt().coerceIn(0, 255)
+
+    private val EXIF_TAGS = listOf(
+        ExifInterface.TAG_DATETIME, ExifInterface.TAG_DATETIME_ORIGINAL,
+        ExifInterface.TAG_DATETIME_DIGITIZED, ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
+        ExifInterface.TAG_EXPOSURE_TIME, ExifInterface.TAG_F_NUMBER,
+        ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, ExifInterface.TAG_FOCAL_LENGTH,
+        ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, ExifInterface.TAG_MAKE,
+        ExifInterface.TAG_MODEL, ExifInterface.TAG_WHITE_BALANCE, ExifInterface.TAG_FLASH,
+        ExifInterface.TAG_EXPOSURE_BIAS_VALUE,
+    )
+
+    private fun copyExif(context: Context, jpeg: ByteArray, uri: Uri) {
+        try {
+            val src = ExifInterface(ByteArrayInputStream(jpeg))
+            context.contentResolver.openFileDescriptor(uri, "rw")?.use { pfd ->
+                val dst = ExifInterface(pfd.fileDescriptor)
+                for (tag in EXIF_TAGS) src.getAttribute(tag)?.let { dst.setAttribute(tag, it) }
+                dst.setAttribute(ExifInterface.TAG_SOFTWARE, "Tono")
+                dst.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
+                dst.saveAttributes()
+            }
+        } catch (_: Exception) {
+            // Metadata is nice to have; the photo is already saved.
+        }
+    }
+
+    private fun save(context: Context, bitmap: Bitmap): Uri {
+        val name = "TONO_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "$name.jpg")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_DCIM + "/Tono")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: error("Could not create gallery entry")
+        resolver.openOutputStream(uri)!!.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        values.clear()
+        values.put(MediaStore.Images.Media.IS_PENDING, 0)
+        resolver.update(uri, values, null, null)
+        return uri
+    }
+}

@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Tono</string>
+    <string name="mode_photo">Photo</string>
+    <string name="mode_video">Video</string>
+    <string name="shutter">Take photo</string>
+    <string name="switch_camera">Switch camera</string>
+    <string name="gallery">Open last photo</string>
+    <string name="flash">Flash</string>
+    <string name="timer">Timer</string>
+    <string name="grid">Grid</string>
+    <string name="look">Colour look</string>
+    <string name="brightness">Brightness</string>
+    <string name="locked">AE/AF locked</string>
+    <string name="need_camera">Tono needs camera access to take photos.</string>
+</resources>
