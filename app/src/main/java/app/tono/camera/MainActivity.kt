@@ -121,6 +121,8 @@ class MainActivity : AppCompatActivity() {
     private var lastUri: Uri? = null
     private var busy = false
     private var pendingUpdate: Updater.State.Ready? = null
+    private var lookStatus = "not started"
+
     private lateinit var updateBanner: TextView
 
     private val prefs by lazy { getSharedPreferences("tono", MODE_PRIVATE) }
@@ -275,6 +277,11 @@ class MainActivity : AppCompatActivity() {
         applyLookToPreview()
     }
 
+    private fun lookFailed(reason: String) {
+        lookStatus = "live look FAILED ($reason)"
+        Toast.makeText(this, "Live look not working in the viewfinder: $reason", Toast.LENGTH_LONG).show()
+    }
+
     private fun lutFor(l: Look): SingleColorLut =
         lutCache.getOrPut(l.id) { SingleColorLut.createFromCube(l.cube(33)) }
 
@@ -284,6 +291,7 @@ class MainActivity : AppCompatActivity() {
             e.setEffects(if (look.identity) emptyList() else listOf(lutFor(look)))
         } catch (t: Throwable) {
             Log.e(TAG, "Could not apply look", t)
+            lookFailed("set look: ${t.javaClass.simpleName}: ${t.message}")
         }
     }
 
@@ -366,9 +374,11 @@ class MainActivity : AppCompatActivity() {
         val newEffect = try {
             Media3Effect(this, targets, ContextCompat.getMainExecutor(this)) { t ->
                 Log.e(TAG, "Look effect failed", t)
+                lookFailed("effect error: ${t.javaClass.simpleName}: ${t.message}")
             }
         } catch (t: Throwable) {
             Log.e(TAG, "Look effect unavailable", t)
+            lookFailed("effect create: ${t.javaClass.simpleName}: ${t.message}")
             null
         }
         effect = newEffect
@@ -401,6 +411,7 @@ class MainActivity : AppCompatActivity() {
             provider.bindToLifecycle(this, cameraSelector, group.build())
         } catch (t: Throwable) {
             Log.e(TAG, "Bind with look failed, retrying without", t)
+            lookFailed("bind: ${t.javaClass.simpleName}: ${t.message}")
             provider.unbindAll()
             newEffect?.close()
             effect = null
@@ -409,6 +420,7 @@ class MainActivity : AppCompatActivity() {
             videoCapture?.let { plain.addUseCase(it) }
             provider.bindToLifecycle(this, cameraSelector, plain.build())
         }
+        if (effect != null) lookStatus = "live look active"
         applyLookToPreview()
         useNeutralTonemap()
         setupZoomChips()
@@ -438,18 +450,24 @@ class MainActivity : AppCompatActivity() {
      * starts from a calm, neutral image. Skipped if the camera doesn't offer it.
      */
     @OptIn(ExperimentalCamera2Interop::class)
+    private var tonemapStatus = "unknown"
+
     private fun useNeutralTonemap() {
         val cam = camera ?: return
         try {
             val modes = Camera2CameraInfo.from(cam.cameraInfo)
                 .getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.TONEMAP_AVAILABLE_TONE_MAP_MODES)
-                ?: return
-            if (CameraMetadata.TONEMAP_MODE_PRESET_CURVE !in modes) return
+                ?: run { tonemapStatus = "camera default (no tonemap info)"; return }
+            if (CameraMetadata.TONEMAP_MODE_PRESET_CURVE !in modes) {
+                tonemapStatus = "camera default (sRGB curve not offered)"
+                return
+            }
             val options = CaptureRequestOptions.Builder()
                 .setCaptureRequestOption(CaptureRequest.TONEMAP_MODE, CameraMetadata.TONEMAP_MODE_PRESET_CURVE)
                 .setCaptureRequestOption(CaptureRequest.TONEMAP_PRESET_CURVE, CameraMetadata.TONEMAP_PRESET_CURVE_SRGB)
                 .build()
             Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(options)
+            tonemapStatus = "neutral sRGB curve" 
         } catch (t: Throwable) {
             Log.w(TAG, "Neutral tone curve not applied", t)
         }
@@ -912,7 +930,10 @@ class MainActivity : AppCompatActivity() {
         }
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(R.string.updates_title)
-            .setMessage(getString(R.string.updates_body, Updater.currentVersionName(this)))
+            .setMessage(
+                getString(R.string.updates_body, Updater.currentVersionName(this)) +
+                    "\n\nViewfinder: $lookStatus\nTone curve: $tonemapStatus"
+            )
             .setView(box)
             .setPositiveButton(R.string.updates_save) { _, _ ->
                 Updater.setToken(this, input.text.toString())
