@@ -65,9 +65,7 @@ class ControlsOnScreenTest : UiTestBase() {
             ok = onUi { a ->
                 val ids = listOf(R.id.btnSettings, R.id.btnFlash, R.id.btnMore, R.id.btnLook,
                     R.id.btnTimer, R.id.btnGrid, R.id.btnWb, R.id.btnRes, R.id.btnHdr, R.id.btnRich)
-                val rects = ids.map { a.findViewById<View>(it) }.filter { it.isShown }.map { v ->
-                    val l = IntArray(2); v.getLocationOnScreen(l); v to Rect(l[0], l[1], l[0] + v.width, l[1] + v.height)
-                }
+                val rects = ids.map { a.findViewById<View>(it) }.filter { it.isShown }.map { v -> v to screenRect(v) }
                 var fine = true
                 for (i in rects.indices) for (j in i + 1 until rects.size) {
                     val (a1, r1) = rects[i]; val (a2, r2) = rects[j]

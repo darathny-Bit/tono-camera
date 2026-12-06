@@ -110,13 +110,25 @@ abstract class UiTestBase {
         fun walk(v: View) {
             if (v.visibility != View.VISIBLE || v.alpha < 0.05f) return
             if (v.isClickable && v.width > 0 && v.height > 0) {
-                val loc = IntArray(2); v.getLocationOnScreen(loc)
-                out += v to Rect(loc[0], loc[1], loc[0] + v.width, loc[1] + v.height)
+                out += v to screenRect(v)
             }
             if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
         }
         walk(a.window.decorView)
         return out
+    }
+
+    /**
+     * Where a view sits on screen, ignoring its own rotation. getLocationOnScreen() maps the view's
+     * top-left corner through its rotation, so a button turned 180° (the quick-panel chevron when open,
+     * or any control the leveller turns) would look shifted by its own size.
+     */
+    protected fun screenRect(v: View): Rect {
+        val p = v.parent as? View
+        val loc = IntArray(2)
+        if (p != null) { p.getLocationOnScreen(loc); loc[0] += v.left + v.translationX.toInt() - p.scrollX; loc[1] += v.top + v.translationY.toInt() - p.scrollY }
+        else v.getLocationOnScreen(loc)
+        return Rect(loc[0], loc[1], loc[0] + v.width, loc[1] + v.height)
     }
 
     protected fun name(v: View): String = runCatching { v.resources.getResourceEntryName(v.id) }.getOrNull()
