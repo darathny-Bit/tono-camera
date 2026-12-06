@@ -73,7 +73,8 @@ class NeuralDenoiseQualityTest {
             Tuning.night = saved.copy(neuralSigma = 1e9f)
             val off = NightMerge.merge(burst)
             val sigmaOff = lastSigma()
-            Tuning.night = saved
+            // Force the model on whatever the shipped threshold, so the model itself is measured.
+            Tuning.night = saved.copy(neuralSigma = 0f)
             val t0 = System.nanoTime()
             val on = NightMerge.merge(burst)
             val ms = (System.nanoTime() - t0) / 1e6
@@ -90,7 +91,7 @@ class NeuralDenoiseQualityTest {
             val edge = ImageMetrics.edgeRise(on, sc.edgeBox, s, s) / ImageMetrics.edgeRise(off, sc.edgeBox, s, s)
             val texOn = textureKept(on, clean, s); val texOff = textureKept(off, clean, s)
             val hueOn = hue(on); val hueOff = hue(off)
-            r.info("$name: exposure $exposure, $frames frames, merge noise sigma $sigmaOff (threshold ${saved.neuralSigma}); denoiser: $ran; merge with it %.0f ms".format(ms))
+            r.info("$name: exposure $exposure, $frames frames, merge noise sigma $sigmaOff (shipped threshold ${saved.neuralSigma}, filters after it x${saved.neuralFilterScale}); denoiser: $ran; merge with it %.0f ms".format(ms))
             r.info("$name: texture kept %.2f with, %.2f without; hue error %.1f%% with, %.1f%% without".format(texOn, texOff, hueOn * 100, hueOff * 100))
             val didRun = ran.startsWith("ran")
             if (!didRun) { r.info("$name: denoiser did not run at this noise level"); return@runBlocking true }
