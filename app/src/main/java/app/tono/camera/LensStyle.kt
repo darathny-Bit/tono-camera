@@ -21,7 +21,10 @@ data class LensStyle(
     val vignetteStops: Double,
     /** How far bokeh discs are clipped into "cat's eyes" at the corner, wide open (0 = round). */
     val catEye: Double,
-    /** Brightness of the outer ring of a background bokeh disc relative to its middle, minus 1. */
+    /**
+     * Brightness of the outer ring of a bokeh disc relative to its middle, minus 1. Negative
+     * gives soft-edged, quiet discs; positive gives bright "soap bubble" rings.
+     */
     val rim: Double,
     /** Veiling glow around bright areas wide open (spherical aberration), as a mix fraction. */
     val glow: Double,
@@ -33,6 +36,22 @@ data class LensStyle(
     val highlightGain: Double,
 ) {
     val maxAperture: Double get() = apertures.first()
+
+    /**
+     * The aperture the blur is actually drawn at. Darath wants calm, natural bokeh, the kind a
+     * real lens gives at f/2.8 to f/4, never the wall of blur of f/1.2. So the widest setting
+     * draws the blur of f/2.8, the smallest stays what it says, and the rest spread between.
+     * Corner darkening and glow still follow the setting itself.
+     */
+    fun blurAperture(setting: Double): Double {
+        val smallest = apertures.last()
+        if (maxAperture >= WIDEST_BLUR_APERTURE || smallest <= WIDEST_BLUR_APERTURE) return setting
+        val power = kotlin.math.ln(smallest / WIDEST_BLUR_APERTURE) / kotlin.math.ln(smallest / maxAperture)
+        return WIDEST_BLUR_APERTURE * (setting.coerceIn(maxAperture, smallest) / maxAperture).pow(power)
+    }
+
+    /** How open the blur aperture is, 1 at the lens's true maximum: shapes the bokeh discs. */
+    fun blurOpenness(setting: Double, power: Double = 2.0): Double = openness(blurAperture(setting), power)
 
     fun label(aperture: Double): String = "${focalMm.toInt()} · f/${formatAperture(aperture)}"
 
@@ -50,27 +69,30 @@ data class LensStyle(
     companion object {
         const val FRAME_LONG_MM = 36.0
 
+        /** The strongest blur any style draws is that of a real lens at this aperture. */
+        const val WIDEST_BLUR_APERTURE = 2.8
+
         /**
          * Wide, fast and modern: a 28 mm f/1.4 aspherical. Crisp and contrasty from wide open,
-         * smooth even bokeh discs, moderate corner darkening, neutral colour.
+         * quiet soft-edged bokeh, moderate corner darkening, neutral colour.
          */
         val LUMEN_28 = LensStyle(
             id = "lumen28", label = "Lumen 28",
             focalMm = 28.0, apertures = listOf(1.4, 2.0, 2.8, 4.0, 5.6, 8.0),
-            vignetteStops = 1.5, catEye = 0.5, rim = 0.05, glow = 0.025,
-            cornerSoftness = 0.0006, warmth = 0.0, highlightGain = 2.0,
+            vignetteStops = 1.5, catEye = 0.5, rim = -0.2, glow = 0.025,
+            cornerSoftness = 0.0006, warmth = 0.0, highlightGain = 0.5,
         )
 
         /**
-         * A 50 mm f/1.2 of the classic kind: paper-thin focus, a soft glow over a sharp core wide
-         * open, bright-edged bokeh that swirls into cat's eyes toward the corners, heavy corner
-         * darkening and a slightly warm cast. Cleans up as it is stopped down.
+         * A 50 mm f/1.2 of the classic kind: a soft glow over a sharp core wide open, heavy
+         * corner darkening and a slightly warm cast. Its bokeh is kept calm on purpose: gentle
+         * blur with soft-edged, subtle highlight discs, not the bright rings of the real lens.
          */
         val NOCTURNE_50 = LensStyle(
             id = "nocturne50", label = "Nocturne 50",
             focalMm = 50.0, apertures = listOf(1.2, 1.4, 2.0, 2.8, 4.0, 5.6, 8.0),
-            vignetteStops = 2.2, catEye = 0.85, rim = 0.6, glow = 0.10,
-            cornerSoftness = 0.0018, warmth = 0.02, highlightGain = 3.0,
+            vignetteStops = 2.2, catEye = 0.85, rim = -0.25, glow = 0.10,
+            cornerSoftness = 0.0018, warmth = 0.02, highlightGain = 0.8,
         )
 
         val ALL = listOf(LUMEN_28, NOCTURNE_50)

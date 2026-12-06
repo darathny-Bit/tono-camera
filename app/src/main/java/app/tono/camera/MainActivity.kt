@@ -727,12 +727,14 @@ class MainActivity : AppCompatActivity() {
             shake < 0.12f -> 125L
             else -> 66L
         }
-        val cap = minOf(capMs * 1_000_000L, expR.upper)
+        // Wind or people moving: short frames, so leaves and faces stay sharp (the merge takes the noise out).
+        val moving = sceneMotion >= Tuning.night.motionThreshold
+        val cap = minOf((if (moving) minOf(capMs, Tuning.night.motionNightMs) else capMs) * 1_000_000L, expR.upper)
         val t = (total / isoR.lower).toLong().coerceIn(maxOf(expR.lower, e.coerceAtMost(cap)), cap)
         val newIso = (total / t).roundToInt().coerceIn(isoR.lower, isoR.upper)
         manualNight = t to newIso
         useNeutralTonemap()
-        return "preview ${e / 1_000_000.0}ms ISO$iso -> ${t / 1_000_000}ms ISO$newIso (shake ${"%.3f".format(shake)})"
+        return "preview ${e / 1_000_000.0}ms ISO$iso -> ${t / 1_000_000}ms ISO$newIso (shake ${"%.3f".format(shake)}, motion ${"%.3f".format(sceneMotion)})"
     }
 
     @OptIn(ExperimentalCamera2Interop::class)
@@ -1402,6 +1404,12 @@ class MainActivity : AppCompatActivity() {
                     manualPlan = planNightExposure(hdr)
                     Log.i(TAG, "Night exposure: ${manualPlan ?: "auto (+1 EV)"}")
                     if (manualPlan != null) delay(manualNight!!.first / 1_000_000 * 2 + 300)
+                } else if (photo && !rich) {
+                    planMotionExposure()?.let { plan ->
+                        Log.i(TAG, "Photo exposure: $plan")
+                        motionStatus = plan
+                        delay(150)
+                    }
                 }
                 // A stop brighter than usual; averaging the frames takes the extra noise back out.
                 if (!photo && manualPlan == null && exposure != null && exposure.isExposureCompensationSupported) {
@@ -1799,6 +1807,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (Updater.isDue(this)) checkForUpdate(showResult = false)
+        startMotionWatch()
         sensorManager?.let { sm ->
             val g = sm.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY)
                 ?: sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)
@@ -1811,8 +1820,91 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        motionJob?.cancel(); motionJob = null
         sensorManager?.unregisterListener(levelListener)
         sensorManager?.unregisterListener(gyroListener)
+    }
+
+    // ---------------------------------------------------------------- scene motion (wind)
+
+    /** Share of the viewfinder that moves on its own (leaves in wind, people), after hand shake is taken out. */
+    @Volatile private var sceneMotion = 0f
+    private var motionStatus = "no short-exposure shot yet"
+    private var motionJob: kotlinx.coroutines.Job? = null
+    private var motionPrev: FloatArray? = null
+
+    /** Watches small viewfinder snapshots a few times a second while Photo or Night is idle. */
+    private fun startMotionWatch() {
+        motionJob?.cancel()
+        motionPrev = null
+        motionJob = lifecycleScope.launch {
+            while (true) {
+                delay(350)
+                if (busy || (mode != Mode.PHOTO && mode != Mode.NIGHT)) { motionPrev = null; continue }
+                val bmp = try { previewView.bitmap } catch (_: Exception) { null } ?: continue
+                val small = withContext(Dispatchers.Default) {
+                    val mw = 160; val mh = (160f * bmp.height / bmp.width).toInt().coerceIn(40, 400)
+                    val sb = android.graphics.Bitmap.createScaledBitmap(bmp, mw, mh, true)
+                    val px = IntArray(mw * mh); sb.getPixels(px, 0, mw, 0, 0, mw, mh)
+                    if (sb !== bmp) sb.recycle()
+                    FloatArray(mw * mh) { i -> val c = px[i]; 0.299f * ((c shr 16) and 255) + 0.587f * ((c shr 8) and 255) + 0.114f * (c and 255) }
+                }
+                bmp.recycle()
+                val prev = motionPrev
+                motionPrev = small
+                if (prev == null || prev.size != small.size) continue
+                val m = withContext(Dispatchers.Default) { motionShare(prev, small, 160, small.size / 160) }
+                sceneMotion = if (sceneMotion == 0f) m else sceneMotion * 0.5f + m * 0.5f
+            }
+        }
+    }
+
+    /** Best global shift (hand shake) first, then the share of pixels that still differ well beyond the typical difference. */
+    private fun motionShare(a: FloatArray, b: FloatArray, w: Int, h: Int): Float {
+        val m = 4
+        var best = Float.MAX_VALUE; var bx = 0; var by = 0
+        for (dy in -3..3) for (dx in -3..3) {
+            var s = 0f
+            var y = m; while (y < h - m) { var x = m; while (x < w - m) { s += abs(a[y * w + x] - b[(y + dy) * w + x + dx]); x += 2 }; y += 2 }
+            if (s < best) { best = s; bx = dx; by = dy }
+        }
+        val diffs = FloatArray((w - 2 * m) * (h - 2 * m))
+        var k = 0
+        for (y in m until h - m) for (x in m until w - m) diffs[k++] = abs(a[y * w + x] - b[(y + by) * w + x + bx])
+        val sorted = diffs.copyOf(k).also { it.sort() }
+        val typical = sorted[k / 2]
+        val thr = maxOf(10f, 4f * typical)
+        var moving = 0
+        for (i in 0 until k) if (diffs[i] > thr) moving++
+        return moving.toFloat() / k
+    }
+
+    /**
+     * Photo: when the scene moves (wind in trees), each frame exposes at most [Tuning.night.motionPhotoMs]
+     * at a higher ISO, so leaves are frozen; the merge takes the extra noise back out.
+     */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun planMotionExposure(): String? {
+        if (sceneMotion < Tuning.night.motionThreshold) return null
+        val cam = camera ?: return null
+        val st = lastSettled ?: return null
+        val e = st.exposureNs ?: return null
+        val iso = st.iso ?: return null
+        val target = (Tuning.night.motionPhotoMs * 1_000_000).toLong()
+        if (e < target * 13 / 10) return null
+        val info = Camera2CameraInfo.from(cam.cameraInfo)
+        val caps = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: return null
+        if (CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR !in caps) return null
+        val isoR = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE) ?: return null
+        val total = e.toDouble() * iso
+        // Don't push past 4x the preview's ISO or the sensor's limit; then expose as short as that allows.
+        val maxIso = minOf(isoR.upper, iso * 4)
+        val t = maxOf(target, (total / maxIso).toLong()).coerceAtMost(e)
+        if (t >= e * 9 / 10) return null
+        val newIso = (total / t).roundToInt().coerceIn(isoR.lower, isoR.upper)
+        manualNight = t to newIso
+        useNeutralTonemap()
+        return "motion ${"%.3f".format(sceneMotion)}: ${e / 1_000_000.0}ms ISO$iso -> ${t / 1_000_000.0}ms ISO$newIso"
     }
 
     // ---------------------------------------------------------------- leveller
@@ -2033,7 +2125,6 @@ class MainActivity : AppCompatActivity() {
                 val msg = when (state) {
                     is Updater.State.Available -> getString(R.string.update_ready, state.release.number.toInt())
                     is Updater.State.UpToDate -> getString(R.string.updates_up_to_date)
-                    is Updater.State.NoToken -> getString(R.string.updates_no_key)
                     is Updater.State.Failed -> state.message
                 }
                 Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
@@ -2042,17 +2133,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showUpdateDialog() {
-        val input = android.widget.EditText(this).apply {
-            hint = getString(R.string.updates_hint)
-            setSingleLine()
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            Updater.token(this@MainActivity)?.let { setText(it) }
-        }
-        val box = android.widget.FrameLayout(this).apply {
-            setPadding(dp(20), dp(8), dp(20), 0)
-            addView(input)
-        }
+        Updater.forgetOldKey(this)
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(R.string.updates_title)
             .setMessage(
@@ -2060,21 +2141,13 @@ class MainActivity : AppCompatActivity() {
                     "\n\nViewfinder: $lookStatus\nTone curve: $tonemapStatus\nFilm RAW: $rawStatus" +
                     "\nNight/Rich: ${if (rawStackBound) "Tono RAW merge" else if (nightUsesExtension) "phone night mode" else "Tono JPEG merge"}; last: $stackStatus" +
                     "\nProcessing: ${GpuFilters.status}" +
+                    "\nWind/motion: now ${"%.3f".format(sceneMotion)}; last: $motionStatus" +
                     "\nNeural denoise: ${NeuralDenoise.status}" +
                     "\nAuto colour (last photo): ${PhotoDeveloper.lastAutoWeights}" +
                     "\nFull sensor: $maxResReport" +
                     "\nLens depth: ${DepthEstimator.status}\nLast lens photo: ${PhotoDeveloper.lastLensNote}"
             )
-            .setView(box)
-            .setPositiveButton(R.string.updates_save) { _, _ ->
-                Updater.setToken(this, input.text.toString())
-                checkForUpdate(showResult = true)
-            }
-            .setNeutralButton(R.string.updates_create_key) { _, _ ->
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.TOKEN_HELP_URL)))
-                } catch (_: Exception) {}
-            }
+            .setPositiveButton(R.string.updates_check) { _, _ -> checkForUpdate(showResult = true) }
             .setNegativeButton(R.string.updates_close, null)
             .show()
     }

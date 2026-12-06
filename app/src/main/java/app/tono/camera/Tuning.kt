@@ -25,6 +25,18 @@ data class NightParams(
     val ghostCostRatio: Float = 1.05f,
     /** Tiles whose weight falls below this are dropped. */
     val ghostMinWeight: Float = 0.079f,
+    /** Noise calibration: median tile cost, capped at 1.5x this quantile (so a frame full of moving leaves can't pass as noise). */
+    val ghostQuantile: Float = 0.25f,
+    /** Per-pixel motion check (RAW merge): 3x3 mean |difference| / expected noise. Full weight up to lo, none from hi. */
+    val pixelRobust: Boolean = true,
+    val pixelLo: Float = 1.6f,
+    val pixelHi: Float = 3.0f,
+    /** Scene motion (wind, people) from the viewfinder above this keeps exposures short. */
+    val motionThreshold: Float = 0.04f,
+    /** Photo: longest exposure per frame when the scene moves (ms). */
+    val motionPhotoMs: Float = 4f,
+    /** Night: longest exposure per frame when the scene moves (ms). */
+    val motionNightMs: Long = 50L,
     // Denoise
     val chromaRadius: Int = 5,
     val lumaRadius: Int = 3,
@@ -80,7 +92,7 @@ data class SuperResParams(
     val midFrames: Int = 6,
     /** Frames shifted more than this fraction of the width/height are left out. */
     val maxShiftFraction: Float = 0.03f,
-    val sharpenAmount: Float = 0.7f,
+    val sharpenAmount: Float = 0.6f,
     /** RAW super-res: Gaussian splat width (output px) and sharpening (RAW has no phone sharpening). */
     val rawSplatSigma: Float = 0.6f,
     val rawSharpenAmount: Float = 1.0f,
