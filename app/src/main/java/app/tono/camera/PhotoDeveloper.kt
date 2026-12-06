@@ -15,6 +15,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.RandomAccessFile
+import java.nio.channels.FileChannel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -60,13 +63,101 @@ object PhotoDeveloper {
         // Optics first, then the colour look: the lens draws the picture, the look develops it.
         if (lens != null) applyLens(context, bitmap, lens)
         if (!look.identity) applyCube(bitmap, cubeFor(look), LUT_SIZE)
-        if (look is FilmLook) applyTexture(bitmap, look.recipe)
+        if (look is FilmLook) applyTexture(bitmap, look.recipe, 0.0)
 
         val uri = save(context, bitmap)
         copyExif(context, jpeg, uri, lens)
         val thumb = Bitmap.createScaledBitmap(bitmap, 240, 240 * bitmap.height / bitmap.width, true)
         bitmap.recycle()
         uri to thumb
+    }
+
+    /**
+     * Develops a RAW+JPEG pair with a film recipe: the DNG gives the picture, the phone's JPEG
+     * gives the brightness to match and the EXIF to copy. Saves the result (and the DNG, if
+     * [keepDng]) to the gallery. Throws if the DNG cannot be developed, so the caller can fall
+     * back to the JPEG.
+     */
+    suspend fun developRawAndSave(
+        context: Context,
+        dng: File,
+        jpeg: File,
+        recipe: FilmRecipe,
+        zoom: Double,
+        mirror: Boolean,
+        keepDng: Boolean,
+        lens: LensShot? = null,
+    ): Pair<Uri, Bitmap> = withContext(Dispatchers.Default) {
+        val jpegBytes = jpeg.readBytes()
+        val small = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size, BitmapFactory.Options().apply { inSampleSize = 8 })
+            ?: error("Could not decode the phone's JPEG")
+        val px = IntArray(small.width * small.height)
+        small.getPixels(px, 0, small.width, 0, 0, small.width, small.height)
+        val target = RawDeveloper.meanLogLuminance(px, small.width, small.height)
+        small.recycle()
+
+        val raw = RandomAccessFile(dng, "r").use { f ->
+            DngReader.read(f.channel.map(FileChannel.MapMode.READ_ONLY, 0, f.length()))
+        }
+        val dev = RawDeveloper(raw, recipe, zoom, target)
+        dev.prepare()
+        var bitmap = Bitmap.createBitmap(dev.outWidth, dev.outHeight, Bitmap.Config.ARGB_8888)
+        coroutineScope {
+            val h = dev.outHeight
+            val stripes = Runtime.getRuntime().availableProcessors().coerceAtLeast(2) * 2
+            val rowsPer = (h + stripes - 1) / stripes
+            (0 until stripes).map { s ->
+                async(Dispatchers.Default) {
+                    val row = IntArray(dev.outWidth)
+                    for (y in s * rowsPer until minOf(h, (s + 1) * rowsPer)) {
+                        dev.renderRow(y, row)
+                        bitmap.setPixels(row, 0, dev.outWidth, 0, y, dev.outWidth, 1)
+                    }
+                }
+            }.awaitAll()
+        }
+
+        val turn = when (raw.orientation) {
+            3 -> 180; 6 -> 90; 8 -> 270
+            else -> try { ExifInterface(ByteArrayInputStream(jpegBytes)).rotationDegrees } catch (_: Exception) { 0 }
+        }
+        if (turn != 0 || mirror) {
+            val m = Matrix()
+            m.postRotate(turn.toFloat())
+            if (mirror) m.postScale(-1f, 1f)
+            val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, m, true)
+            if (rotated !== bitmap) bitmap.recycle()
+            bitmap = rotated
+        }
+
+        if (lens != null) applyLens(context, bitmap, lens)
+        val look = FilmLook(recipe, fromRaw = true)
+        applyCube(bitmap, cubeFor(look), LUT_SIZE)
+        // Raw data has had none of the phone's sharpening, so add a little before the recipe's own.
+        applyTexture(bitmap, recipe, 0.45)
+
+        val uri = save(context, bitmap)
+        copyExif(context, jpegBytes, uri, lens)
+        if (keepDng) saveDng(context, dng)
+        val thumb = Bitmap.createScaledBitmap(bitmap, 240, 240 * bitmap.height / bitmap.width, true)
+        bitmap.recycle()
+        uri to thumb
+    }
+
+    private fun saveDng(context: Context, dng: File) {
+        val name = "TONO_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "$name.dng")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/x-adobe-dng")
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_DCIM + "/Tono")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return
+        resolver.openOutputStream(uri)?.use { out -> dng.inputStream().use { it.copyTo(out) } }
+        values.clear()
+        values.put(MediaStore.Images.Media.IS_PENDING, 0)
+        resolver.update(uri, values, null, null)
     }
 
     private suspend fun applyCube(bitmap: Bitmap, cube: FloatArray, n: Int) = coroutineScope {
@@ -127,10 +218,10 @@ object PhotoDeveloper {
         private set
 
     /** Film recipe grain, sharpness and clarity, after the colour cube. */
-    private suspend fun applyTexture(bitmap: Bitmap, recipe: FilmRecipe) = coroutineScope {
+    private suspend fun applyTexture(bitmap: Bitmap, recipe: FilmRecipe, baseSharpen: Double) = coroutineScope {
         val w = bitmap.width
         val h = bitmap.height
-        val tex = FilmTexture(recipe, w, h, seed = (System.nanoTime() and 0x7FFFFFFF).toInt())
+        val tex = FilmTexture(recipe, w, h, seed = (System.nanoTime() and 0x7FFFFFFF).toInt(), baseSharpen = baseSharpen)
         if (!tex.active) return@coroutineScope
         val stripes = Runtime.getRuntime().availableProcessors().coerceAtLeast(2) * 2
         val rowsPer = (h + stripes - 1) / stripes

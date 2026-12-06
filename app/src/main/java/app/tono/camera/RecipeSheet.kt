@@ -19,7 +19,14 @@ import kotlin.math.roundToInt
  * The film recipe screens: pick a recipe, make or edit one setting by setting, or paste one
  * copied from a recipe site.
  */
-class RecipeSheet(private val context: Context, private val store: RecipeStore, private val onUse: (FilmRecipe) -> Unit) {
+class RecipeSheet(
+    private val context: Context,
+    private val store: RecipeStore,
+    /** Whether this camera can shoot RAW, and why not if it can't (shown under the switch). */
+    private val rawNote: String?,
+    private val onRawChanged: () -> Unit,
+    private val onUse: (FilmRecipe) -> Unit,
+) {
 
     private val fg = 0xFFFFFFFF.toInt()
     private val dim = 0xB3FFFFFF.toInt()
@@ -52,6 +59,27 @@ class RecipeSheet(private val context: Context, private val store: RecipeStore, 
                 setOnLongClickListener { dialog.dismiss(); showActions(r); true }
             })
         }
+        fun toggle(label: String, note: String, get: () -> Boolean, set: (Boolean) -> Unit) {
+            list.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(6), dp(4), dp(2))
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(TextView(context).apply { text = label; textSize = 15f; setTextColor(fg) })
+                    addView(TextView(context).apply { text = note; textSize = 12f; setTextColor(dim) })
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(androidx.appcompat.widget.SwitchCompat(context).apply {
+                    isChecked = get()
+                    setOnCheckedChangeListener { _, on -> set(on); onRawChanged() }
+                })
+            })
+        }
+        toggle(
+            "Develop from RAW",
+            rawNote ?: "Real white balance and highlight recovery, like a film camera. Saving takes a little longer.",
+            { store.rawEnabled }, { store.rawEnabled = it },
+        )
+        toggle("Keep RAW files", "Also save the DNG to your gallery", { store.keepDng }, { store.keepDng = it })
         section("Your recipes", store.userRecipes())
         section("Popular recipes", RecipeLibrary.popular)
         section("Film bases", RecipeLibrary.starters)
@@ -188,6 +216,7 @@ class RecipeSheet(private val context: Context, private val store: RecipeStore, 
             stepper("Clarity", s(r.clarity.toDouble()), { r = r.copy(clarity = r.clarity - 1) }, { r = r.copy(clarity = r.clarity + 1) })
             rows.addView(TextView(context).apply {
                 text = r.base.description + "\nGrain, sharpness and clarity show on saved photos; the viewfinder shows colour and tone." +
+                    (if (store.rawEnabled) " With Develop from RAW on, white balance and dynamic range work on the sensor data, so saved photos can look warmer or cooler than the viewfinder." else "") +
                     if (r.credit.isNotBlank()) "\n${r.credit}" else ""
                 textSize = 12f; setTextColor(dim); setPadding(0, dp(10), 0, 0)
             })

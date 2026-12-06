@@ -369,17 +369,19 @@ class MainActivity : AppCompatActivity() {
                 ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_chip_selected) else null
             setOnClickListener {
                 lookPicker.visibility = View.GONE
-                RecipeSheet(this@MainActivity, recipes) { r -> setLook(FilmLook(r)) }.showPicker()
+                RecipeSheet(this@MainActivity, recipes, rawNote, onRawChanged = { bindCamera() }) { r -> setLook(FilmLook(r)) }.showPicker()
             }
         })
         btnLook.text = look.label
     }
 
     private fun setLook(l: ColourLook) {
+        val rebind = (l is FilmLook) != (look is FilmLook) && recipes.rawEnabled
         look = l
         prefs.edit().putString("look", if (l is FilmLook) FILM_LOOK else l.id).apply()
         buildLookPicker()
         applyLookToPreview()
+        if (rebind && mode == Mode.PHOTO) bindCamera()
     }
 
     private fun lookFailed(reason: String) {
@@ -499,14 +501,30 @@ class MainActivity : AppCompatActivity() {
         }
         effect = newEffect
 
+        if (lensFacing == CameraSelector.LENS_FACING_BACK) findLenses(provider)
+        if (lensFacing != CameraSelector.LENS_FACING_BACK) lens = Lens.MAIN
+        val cameraSelector = when (lens) {
+            Lens.WIDE -> wideInfo?.cameraSelector
+            Lens.TELE -> teleInfo?.cameraSelector
+            Lens.MAIN -> null
+        } ?: CameraSelector.Builder().requireLensFacing(lensFacing).build()
+
         val group = UseCaseGroup.Builder().addUseCase(preview)
         if (mode == Mode.PHOTO) {
-            val ic = ImageCapture.Builder()
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG) // falls back to minimize-latency
+            val raw = look is FilmLook && recipes.rawEnabled && rawSupported(provider, cameraSelector)
+            val builder = ImageCapture.Builder()
+                .setCaptureMode(
+                    if (raw) ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
+                    else ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG // falls back to minimize-latency
+                )
                 .setResolutionSelector(selector)
                 .setFlashMode(flashMode)
                 .setTargetRotation(currentRotation)
-                .build()
+            if (raw) {
+                builder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW_JPEG)
+                rawLensShading(builder)
+            }
+            val ic = builder.build()
             imageCapture = ic
             videoCapture = null
             group.addUseCase(ic)
@@ -522,13 +540,6 @@ class MainActivity : AppCompatActivity() {
         }
         newEffect?.let { group.addEffect(it) }
 
-        if (lensFacing == CameraSelector.LENS_FACING_BACK) findLenses(provider)
-        if (lensFacing != CameraSelector.LENS_FACING_BACK) lens = Lens.MAIN
-        val cameraSelector = when (lens) {
-            Lens.WIDE -> wideInfo?.cameraSelector
-            Lens.TELE -> teleInfo?.cameraSelector
-            Lens.MAIN -> null
-        } ?: CameraSelector.Builder().requireLensFacing(lensFacing).build()
         camera = try {
             provider.bindToLifecycle(this, cameraSelector, group.build())
         } catch (t: Throwable) {
@@ -891,16 +902,123 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ---------------------------------------------------------------- RAW for film recipes
+
+    private var rawNote: String? = null
+    private var rawStatus = "off"
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun rawSupported(provider: ProcessCameraProvider, selector: CameraSelector): Boolean = try {
+        val info = provider.getCameraInfo(selector)
+        val ok = ImageCapture.OUTPUT_FORMAT_RAW_JPEG in ImageCapture.getImageCaptureCapabilities(info).supportedOutputFormats
+        rawNote = if (ok) null else "This lens can't shoot RAW here, so recipes use the phone's JPEG."
+        rawStatus = if (ok) "RAW+JPEG" else "RAW not offered by this lens"
+        ok
+    } catch (t: Throwable) {
+        Log.w(TAG, "RAW support check failed", t)
+        rawNote = "RAW isn't available, so recipes use the phone's JPEG."
+        rawStatus = "RAW check failed: ${t.javaClass.simpleName}"
+        false
+    }
+
+    /** Ask for the lens shading map, so the DNG carries the shading correction the raw needs. */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun rawLensShading(builder: ImageCapture.Builder) {
+        try {
+            Camera2Interop.Extender(builder).setCaptureRequestOption(
+                CaptureRequest.STATISTICS_LENS_SHADING_MAP_MODE, CameraMetadata.STATISTICS_LENS_SHADING_MAP_MODE_ON
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "Lens shading map not requested", t)
+        }
+    }
+
+    /** The lens style, aperture and focus for the photo about to be taken, if a lens is on. */
+    private fun currentLensShot(): LensShot? = activeLens()?.let { st ->
+        val (fx, fy) = focusPointInPhoto() ?: (null to null)
+        LensShot(st, lensAperture, fx, fy, focusDioptres)
+    }
+
+    private fun lensDepthWarning(lensShot: LensShot?) {
+        if (lensShot != null && DepthEstimator.status.startsWith("FAILED")) {
+            Toast.makeText(this, R.string.lens_no_depth, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun takeRawPhoto(ic: ImageCapture, film: FilmLook) {
+        val lensShot = currentLensShot()
+        busy = true
+        val shot = CaptureTimings.shutterPressed()
+        val mirror = lensFacing == CameraSelector.LENS_FACING_FRONT
+        val zoom = (camera?.cameraInfo?.zoomState?.value?.zoomRatio ?: 1f).toDouble()
+        val keepDng = recipes.keepDng
+        val dir = java.io.File(cacheDir, "raw").apply { mkdirs() }
+        val stamp = System.currentTimeMillis()
+        val dng = java.io.File(dir, "$stamp.dng")
+        val jpg = java.io.File(dir, "$stamp.jpg")
+        var saved = 0
+        blink()
+        ic.takePicture(
+            ImageCapture.OutputFileOptions.Builder(dng).build(),
+            ImageCapture.OutputFileOptions.Builder(jpg).build(),
+            cameraExecutor,
+            object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                    runOnUiThread {
+                        if (++saved < 2) return@runOnUiThread
+                        CaptureTimings.captured(shot)
+                        busy = false
+                        lifecycleScope.launch {
+                            try {
+                                val (uri, thumb) = try {
+                                    if (zoom < 0.99) error("zoom below 1x")
+                                    PhotoDeveloper.developRawAndSave(applicationContext, dng, jpg, film.recipe, zoom, mirror, keepDng, lensShot)
+                                        .also { rawStatus = "RAW developed (last photo)" }
+                                } catch (t: Throwable) {
+                                    // The phone's JPEG is always there: fall back to the normal film path.
+                                    Log.e(TAG, "RAW develop failed, using JPEG", t)
+                                    rawStatus = "RAW develop failed: ${t.javaClass.simpleName}: ${t.message}"
+                                    PhotoDeveloper.developAndSave(applicationContext, jpg.readBytes(), 0, mirror, film, lensShot)
+                                }
+                                lensDepthWarning(lensShot)
+                                CaptureTimings.saved(shot, uri)
+                                lastUri = uri
+                                showThumb(thumb)
+                            } catch (t: Throwable) {
+                                Log.e(TAG, "Save failed", t)
+                                Toast.makeText(this@MainActivity, "Couldn't save photo", Toast.LENGTH_SHORT).show()
+                            } finally {
+                                dng.delete(); jpg.delete()
+                            }
+                        }
+                    }
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    Log.e(TAG, "RAW capture failed", exception)
+                    rawStatus = "RAW capture failed: ${exception.message}"
+                    runOnUiThread {
+                        busy = false
+                        dng.delete(); jpg.delete()
+                        Toast.makeText(this@MainActivity, "Capture failed", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+        )
+    }
+
     private fun takePhoto() {
         val ic = imageCapture ?: return
+        val film = look as? FilmLook
+        if (film != null && ic.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG) {
+            takeRawPhoto(ic, film)
+            return
+        }
         busy = true
         val shot = CaptureTimings.shutterPressed()
         val chosenLook = look
         val mirror = lensFacing == CameraSelector.LENS_FACING_FRONT
-        val lensShot = activeLens()?.let { st ->
-            val (fx, fy) = focusPointInPhoto() ?: (null to null)
-            LensShot(st, lensAperture, fx, fy, focusDioptres)
-        }
+        val lensShot = currentLensShot()
         blink()
         ic.takePicture(cameraExecutor, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
@@ -914,9 +1032,7 @@ class MainActivity : AppCompatActivity() {
                         val (uri, thumb) = PhotoDeveloper.developAndSave(
                             applicationContext, bytes, rotation, mirror, chosenLook, lensShot
                         )
-                        if (lensShot != null && DepthEstimator.status.startsWith("FAILED")) {
-                            Toast.makeText(this@MainActivity, R.string.lens_no_depth, Toast.LENGTH_LONG).show()
-                        }
+                        lensDepthWarning(lensShot)
                         CaptureTimings.saved(shot, uri)
                         lastUri = uri
                         showThumb(thumb)
@@ -1187,7 +1303,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle(R.string.updates_title)
             .setMessage(
                 getString(R.string.updates_body, Updater.currentVersionName(this)) +
-                    "\n\nViewfinder: $lookStatus\nTone curve: $tonemapStatus" +
+                    "\n\nViewfinder: $lookStatus\nTone curve: $tonemapStatus\nFilm RAW: $rawStatus" +
                     "\nLens depth: ${DepthEstimator.status}\nLast lens photo: ${PhotoDeveloper.lastLensNote}"
             )
             .setView(box)

@@ -17,9 +17,23 @@ Pick **Film** in the look picker, then choose a recipe, make one, or paste one f
 | Sharpness (−4..+4), Clarity (−5..+5) | Edge sharpening; large-radius mid-tone contrast | saved photos |
 | Toning (mono bases) | Warm/cool and magenta/green tint | yes |
 
+## Develop from RAW (on by default)
+
+In Film mode Tono shoots RAW+JPEG where the lens offers it, and develops the DNG with the recipe
+(`DngReader`, `RawDeveloper`): lens shading gain map and distortion from the DNG, demosaic,
+**real white balance** (Auto = the phone's measured neutral; presets/Kelvin = that light from the
+camera's colour matrices, so Daylight under tungsten comes out warm like on a film camera),
+camera-to-sRGB matrix, half-resolution chroma noise reduction, exposure matched to the phone's
+JPEG, and a **highlight shoulder set by DR** (DR100 clips near white, DR400 holds about two more
+stops). Then the base's colour cube, grain, sharpness and clarity as usual. If anything fails,
+the phone's JPEG is used instead and the reason shows in the info screen ("Film RAW").
+"Keep RAW files" also saves the DNG to DCIM/Tono. Zoom below 1x uses the JPEG.
+
+Trade-off: a single raw frame is noisier in dim light than the phone's multi-frame HDR+ JPEG.
+
 Not used: ISO, noise reduction and exposure compensation (set exposure with the slider as usual).
-Because a phone JPEG has already been processed, DR settings cannot recover clipped highlights,
-and white balance is relative to the phone's auto white balance, not the real light.
+Without RAW (other lenses, or the switch off), DR cannot recover highlights the phone's JPEG
+already clipped, and white balance is relative to the phone's auto white balance.
 
 ## Bases
 
