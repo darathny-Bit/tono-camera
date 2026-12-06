@@ -23,6 +23,9 @@ import kotlin.math.roundToInt
 object SuperRes {
     const val FRAMES = 8
     const val SCALE = 2
+    /** About 25 MP from 12.5 MP frames: half the pixels of the 2x grid. */
+    const val MID_SCALE = 1.4142f
+    const val MID_FRAMES = 4
     private const val BAND = 256 // output rows per band
 
     /** Sub-pixel shift (dx, dy) of [frame] relative to [ref], in input pixels. */
@@ -94,7 +97,8 @@ object SuperRes {
     }
 
     /** Merges [frames] (same-size JPEGs) into one picture [SCALE] times larger each way. */
-    suspend fun merge(frames: List<ByteArray>, onProgress: (Float) -> Unit = {}): Bitmap = withContext(Dispatchers.Default) {
+    suspend fun merge(frames: List<ByteArray>, scale: Float = SCALE.toFloat(), onProgress: (Float) -> Unit = {}): Bitmap = withContext(Dispatchers.Default) {
+        val SCALE = scale
         val (ref, w, h) = green(frames[0])
         val shifts = ArrayList<Pair<Float, Float>>()
         shifts.add(0f to 0f)
@@ -110,7 +114,7 @@ object SuperRes {
             !dx.isNaN() && abs(dx) < w * 0.03f && abs(dy) < h * 0.03f
         }
 
-        val ow = w * SCALE; val oh = h * SCALE
+        val ow = (w * SCALE).roundToInt(); val oh = (h * SCALE).roundToInt()
         val out = Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888)
         val decoders = usable.map { BitmapRegionDecoder.newInstance(frames[it], 0, frames[it].size) }
         try {

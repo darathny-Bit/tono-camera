@@ -1225,15 +1225,17 @@ class MainActivity : AppCompatActivity() {
             try {
                 val frames = ArrayList<ByteArray>()
                 var rotation = 0
-                for (i in 0 until SuperRes.FRAMES) {
+                val count = superFrames()
+                val scale = superScale()
+                for (i in 0 until count) {
                     val (bytes, rot) = captureJpeg(ic)
                     if (frames.isEmpty()) rotation = rot
                     frames.add(bytes)
-                    shutter.progress = 0.5f * (i + 1) / SuperRes.FRAMES
+                    shutter.progress = 0.5f * (i + 1) / count
                 }
                 CaptureTimings.captured(shot)
                 countdown.text = "Processing…"
-                val merged = SuperRes.merge(frames) { p ->
+                val merged = SuperRes.merge(frames, scale) { p ->
                     runOnUiThread { shutter.progress = 0.5f + 0.5f * p }
                 }
                 busy = false
@@ -1640,7 +1642,10 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- resolution
 
-    private fun hiResWanted() = prefs.getBoolean("hiRes", true)
+    /** 0 = standard (12 MP), 1 = middle (about 25 MP, 4 frames), 2 = maximum (50 MP). */
+    private fun resLevel(): Int = prefs.getInt("resLevel", if (prefs.getBoolean("hiRes", true)) 2 else 0)
+    private fun hiResWanted() = resLevel() > 0
+    private fun midRes() = resLevel() == 1
 
     private fun nightHdr() = prefs.getBoolean("nightHdr", false)
 
@@ -1659,7 +1664,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, if (on) "Night HDR on: brighter shadows, held-back highlights" else "Night HDR off", Toast.LENGTH_SHORT).show()
         }
         btnRes.setOnClickListener {
-            prefs.edit().putBoolean("hiRes", !hiResWanted()).apply()
+            prefs.edit().putInt("resLevel", (resLevel() + 1) % 3).apply()
             pendingResToast = true
             bindCamera()
         }
@@ -1678,13 +1683,13 @@ class MainActivity : AppCompatActivity() {
 
     /** Full-sensor shots: plain Photo mode, main back camera, no lens style or film RAW. */
     private fun maxResActive(): Boolean =
-        mode == Mode.PHOTO && hiResWanted() && maxRes != null && activeLens() == null &&
+        mode == Mode.PHOTO && resLevel() == 2 && maxRes != null && activeLens() == null &&
             lens == Lens.MAIN && lensFacing == CameraSelector.LENS_FACING_BACK &&
             imageCapture?.outputFormat != ImageCapture.OUTPUT_FORMAT_RAW_JPEG
 
     /** No full-sensor route: build the extra resolution from several frames instead. */
     private fun superResActive(): Boolean =
-        mode == Mode.PHOTO && hiResWanted() && maxRes == null && maxResCheckedFor != null &&
+        mode == Mode.PHOTO && (midRes() || (resLevel() == 2 && maxRes == null)) && maxResCheckedFor != null &&
             activeLens() == null && lens == Lens.MAIN && lensFacing == CameraSelector.LENS_FACING_BACK &&
             imageCapture?.outputFormat != ImageCapture.OUTPUT_FORMAT_RAW_JPEG
 
@@ -1699,13 +1704,16 @@ class MainActivity : AppCompatActivity() {
         Log.i(TAG, "Full-sensor: $maxResReport")
     }
 
+    private fun superScale() = if (midRes()) SuperRes.MID_SCALE else SuperRes.SCALE.toFloat()
+    private fun superFrames() = if (midRes()) SuperRes.MID_FRAMES else SuperRes.FRAMES
+
     private fun updateResLabel() {
         updateHdrButton()
         checkMaxRes()
         val base = imageCapture?.resolutionInfo?.resolution
         val size = when {
             maxResActive() -> maxRes!!.size
-            superResActive() && base != null -> Size(base.width * SuperRes.SCALE, base.height * SuperRes.SCALE)
+            superResActive() && base != null -> superScale().let { k -> Size((base.width * k).roundToInt(), (base.height * k).roundToInt()) }
             else -> base
         }
         btnRes.visibility = if (mode == Mode.PHOTO && size != null) View.VISIBLE else View.GONE
@@ -1717,7 +1725,7 @@ class MainActivity : AppCompatActivity() {
             pendingResToast = false
             val note = when {
                 hiResWanted() && activeLens() != null -> " (lens styles use the standard size)"
-                superResActive() -> ", built from ${SuperRes.FRAMES} frames (hold still for a moment)"
+                superResActive() -> ", built from ${superFrames()} frames (hold still for a moment)"
                 else -> ""
             }
             Toast.makeText(this, "Photos at ${size.width}×${size.height}, $mp MP$note", Toast.LENGTH_SHORT).show()
