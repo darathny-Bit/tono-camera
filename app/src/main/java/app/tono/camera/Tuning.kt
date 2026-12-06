@@ -1,0 +1,59 @@
+package app.tono.camera
+
+/**
+ * Tuning numbers for the multi-frame modes, kept in one mutable place so tests and the optimiser
+ * can sweep them. Defaults are the shipped values. Each merge reads a snapshot when it starts.
+ */
+object Tuning {
+    @Volatile var night = NightParams()
+    @Volatile var superRes = SuperResParams()
+}
+
+data class NightParams(
+    // Capture
+    val holdMs: Long = 3000L,
+    val minFrames: Int = 6,
+    val maxFrames: Int = 15,
+    val richFrames: Int = 4,
+    // Alignment and ghost rejection
+    val tile: Int = 32,
+    /** A tile counts fully while its match cost is under this many times the median cost. */
+    val ghostCostRatio: Float = 1.6f,
+    /** Tiles whose weight falls below this are dropped. */
+    val ghostMinWeight: Float = 0.05f,
+    // Denoise
+    val chromaRadius: Int = 8,
+    val lumaRadius: Int = 3,
+    /** Guided-filter eps = (k * sigma * (bias - mean/255))^2 for the fine pass. */
+    val lumaEpsK: Float = 2.2f,
+    val lumaEpsBias: Float = 1.6f,
+    val lumaBlendBase: Float = 0.65f,
+    val lumaBlendDark: Float = 0.35f,
+    /** Wide pass for low-frequency blotches. */
+    val wideEpsK: Float = 3.5f,
+    val wideEpsBias: Float = 1.8f,
+    val wideBlendBase: Float = 0.35f,
+    val wideBlendDark: Float = 0.5f,
+    // Tone (HDR and Rich)
+    val hdrCompress: Float = 0.55f,
+    val richCompress: Float = 0.78f,
+    val gainMin: Float = 0.8f,
+    val hdrGainMax: Float = 4f,
+    val richGainMax: Float = 2f,
+    val hdrBaseEps: Float = 0.04f,
+    val richLocalContrast: Float = 0.3f,
+    val richChroma: Float = 1.06f,
+    // Sharpen
+    val sharpenThresholdSigma: Float = 2.5f,
+    val sharpenAmount: Float = 0.6f,
+)
+
+data class SuperResParams(
+    val frames: Int = 8,
+    val scale: Int = 2,
+    val midScale: Float = 1.4142f,
+    val midFrames: Int = 4,
+    /** Frames shifted more than this fraction of the width/height are left out. */
+    val maxShiftFraction: Float = 0.03f,
+    val sharpenAmount: Float = 0.6f,
+)

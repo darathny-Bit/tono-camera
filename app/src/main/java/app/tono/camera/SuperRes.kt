@@ -21,11 +21,12 @@ import kotlin.math.roundToInt
  * band at a time, so memory stays modest even at ~50 MP.
  */
 object SuperRes {
-    const val FRAMES = 8
-    const val SCALE = 2
+    // Tuning lives in Tuning.superRes; these read the current values.
+    val FRAMES get() = Tuning.superRes.frames
+    val SCALE get() = Tuning.superRes.scale
     /** About 25 MP from 12.5 MP frames: half the pixels of the 2x grid. */
-    const val MID_SCALE = 1.4142f
-    const val MID_FRAMES = 4
+    val MID_SCALE get() = Tuning.superRes.midScale
+    val MID_FRAMES get() = Tuning.superRes.midFrames
     private const val BAND = 256 // output rows per band
 
     /** Sub-pixel shift (dx, dy) of [frame] relative to [ref], in input pixels. */
@@ -98,6 +99,7 @@ object SuperRes {
 
     /** Merges [frames] (same-size JPEGs) into one picture [SCALE] times larger each way. */
     suspend fun merge(frames: List<ByteArray>, scale: Float = SCALE.toFloat(), onProgress: (Float) -> Unit = {}): Bitmap = withContext(Dispatchers.Default) {
+        val tp = Tuning.superRes
         val SCALE = scale
         val (ref, w, h) = green(frames[0])
         val shifts = ArrayList<Pair<Float, Float>>()
@@ -111,7 +113,7 @@ object SuperRes {
         // Frames whose shift couldn't be measured, or that moved too far, are left out.
         val usable = frames.indices.filter { i ->
             val (dx, dy) = shifts[i]
-            !dx.isNaN() && abs(dx) < w * 0.03f && abs(dy) < h * 0.03f
+            !dx.isNaN() && abs(dx) < w * tp.maxShiftFraction && abs(dy) < h * tp.maxShiftFraction
         }
 
         val ow = (w * SCALE).roundToInt(); val oh = (h * SCALE).roundToInt()
@@ -196,12 +198,12 @@ object SuperRes {
         } finally {
             decoders.forEach { it.recycle() }
         }
-        sharpen(out)
+        sharpen(out, tp.sharpenAmount)
         out
     }
 
     /** Gentle unsharp mask (radius 1 at the fine scale) to bring out the recovered detail. */
-    private suspend fun sharpen(bmp: Bitmap) = coroutineScope {
+    private suspend fun sharpen(bmp: Bitmap, amount: Float) = coroutineScope {
         val w = bmp.width; val h = bmp.height
         val parts = Runtime.getRuntime().availableProcessors().coerceAtLeast(2) * 2
         val rowsPer = (h + parts - 1) / parts
@@ -221,7 +223,7 @@ object SuperRes {
                             val c = (mid[x] shr sh) and 0xFF
                             val blur = (((up[x] shr sh) and 0xFF) + ((dn[x] shr sh) and 0xFF) +
                                 ((l shr sh) and 0xFF) + ((r shr sh) and 0xFF)) / 4f
-                            val v = (c + 0.6f * (c - blur)).roundToInt().coerceIn(0, 255)
+                            val v = (c + amount * (c - blur)).roundToInt().coerceIn(0, 255)
                             res = res or (v shl sh)
                         }
                         out[x] = res
