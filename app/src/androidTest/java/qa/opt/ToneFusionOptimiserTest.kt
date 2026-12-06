@@ -33,6 +33,24 @@ class ToneFusionOptimiserTest {
         "shadows %.2fx, shadow texture %.2fx, highlight texture %.2fx, highlight level %.2fx, halo %.3f, contrast %.2fx".format(
             m.shadowLift, m.shadowDetail, m.highDetail, m.highLevel, m.halo, m.contrast)
 
+    /** Grid the build thread asked for: edge-fit radius 1-4 against Photo strength 0.3-0.5. */
+    @Test fun gridFusionRadiusAndStrength() = runBlocking<Unit> {
+        val r = QaReport("tone-fusion-grid")
+        val original = Tuning.night
+        try {
+            var best = -1e9; var bestTxt = ""
+            for (radius in 1..4) for (strength in listOf(0.3f, 0.35f, 0.4f, 0.45f, 0.5f)) {
+                Tuning.night = original.copy(fusionRadius = radius, fusionPhoto = strength)
+                val m = ToneFusionQualityTest.measure(800, 600, strength)
+                val s = score(m)
+                r.info("radius $radius, strength $strength: score %.3f, %s".format(s, fmt(m)))
+                if (s > best && m.halo <= 0.05) { best = s; bestTxt = "radius $radius, strength $strength (${fmt(m)})" }
+            }
+            r.info("best without a visible halo: " + bestTxt.ifEmpty { "none: every setting halos" })
+            r.check("Grid finished", true)
+        } finally { Tuning.night = original }
+    }
+
     @Test fun optimiseToneFusion() = runBlocking<Unit> {
         val r = QaReport("tone-fusion-optimiser")
         val original = Tuning.night
