@@ -71,6 +71,9 @@ object ToneFusion {
         // small size), then evaluate that fit with the full-size brightness. The gain then follows
         // real edges (window frames, horizons) instead of bleeding across them as a halo.
         val guide = FloatArray(sw * sh) { ln(lin[it] + 1e-3f) }
+        // Edge-aware smoothing with a large reach (domain transform): inside a flat region (a wall)
+        // the gain becomes one value, so no slow ramp toward a bright window; real edges stop it.
+        domainTransform(logGain, guide, sw, sh, Tuning.night.fusionSpatial / SCALE, Tuning.night.fusionRange)
         val r = Tuning.night.fusionRadius
         val mI = guide.copyOf(); box(mI, sw, sh, r)
         val mP = logGain.copyOf(); box(mP, sw, sh, r)
@@ -95,6 +98,31 @@ object ToneFusion {
                 val iFull = ln(dec(y[yy * w + xx] / 255f) + 1e-3f)
                 val lg = (bl(ca) * iFull + bl(cbv)).coerceIn(ln(Tuning.night.fusionFloor), ln(3f))
                 gainOut[yy * w + xx] = exp(lg)
+            }
+        }
+    }
+
+    /**
+     * Recursive edge-aware filter (domain transform, Gastal & Oliveira 2011; our implementation):
+     * smooths [p] along paths where the guide [g] doesn't change. [sigmaS] in pixels, [sigmaR] in guide units.
+     */
+    private fun domainTransform(p: FloatArray, g: FloatArray, w: Int, h: Int, sigmaS: Float, sigmaR: Float) {
+        val iters = 3
+        val ratio = sigmaS / sigmaR
+        val dx = FloatArray(w * h); val dy = FloatArray(w * h)
+        for (y in 0 until h) for (x in 1 until w) { val i = y * w + x; dx[i] = 1f + ratio * kotlin.math.abs(g[i] - g[i - 1]) }
+        for (y in 1 until h) for (x in 0 until w) { val i = y * w + x; dy[i] = 1f + ratio * kotlin.math.abs(g[i] - g[i - w]) }
+        for (it in 0 until iters) {
+            val sH = sigmaS * kotlin.math.sqrt(3f) * 2f.pow(iters - it - 1) / kotlin.math.sqrt(4f.pow(iters) - 1f)
+            val a = exp(-kotlin.math.sqrt(2f) / sH)
+            for (y in 0 until h) {
+                val o = y * w
+                for (x in 1 until w) { val i = o + x; p[i] += a.pow(dx[i]) * (p[i - 1] - p[i]) }
+                for (x in w - 2 downTo 0) { val i = o + x; p[i] += a.pow(dx[i + 1]) * (p[i + 1] - p[i]) }
+            }
+            for (x in 0 until w) {
+                for (y in 1 until h) { val i = y * w + x; p[i] += a.pow(dy[i]) * (p[i - w] - p[i]) }
+                for (y in h - 2 downTo 0) { val i = y * w + x; p[i] += a.pow(dy[i + w]) * (p[i + w] - p[i]) }
             }
         }
     }

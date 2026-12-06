@@ -50,7 +50,7 @@ data class NightParams(
     /** Small-radius local contrast for Photo and Rich. */
     val microContrast: Float = 0.40f,
     /** Exposure-fusion local tone mapping strength (0 = off). HDR toggle uses its own stronger map. */
-    val fusionPhoto: Float = 0.35f,
+    val fusionPhoto: Float = 0.5f,
     val fusionRich: Float = 0.7f,
     val fusionNight: Float = 0.6f,
     /** Tone fusion: guided-fit eps (smaller = gain hugs edges more), darkening share and floor. */
@@ -59,6 +59,9 @@ data class NightParams(
     val fusionFloor: Float = 1.0f,
     /** Box radius (1/4-size pixels) of the edge-aware gain fit. */
     val fusionRadius: Int = 3,
+    /** Edge-aware gain smoothing: reach in full-size pixels, and how much a brightness step (log) stops it. */
+    val fusionSpatial: Float = 400f,
+    val fusionRange: Float = 0.25f,
     /** Night only: run the neural denoiser when the merged picture's noise (sigma, 0..255) is at least this. */
     val neuralSigma: Float = 5.0f,
     /** Strength of the usual filters after the neural pass (1 = unchanged). */
