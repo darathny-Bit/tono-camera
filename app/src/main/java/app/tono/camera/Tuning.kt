@@ -64,6 +64,8 @@ data class NightParams(
     val fusionRange: Float = 0.25f,
     /** Night only: run the neural denoiser when the merged picture's noise (sigma, 0..255) is at least this. */
     val neuralSigma: Float = 4f,
+    /** The merge's sigma estimate reads texture as noise; the model is told sigma times this. */
+    val neuralSigmaScale: Float = 0.6f,
     /** Strength of the usual filters after the neural pass (1 = unchanged). */
     val neuralFilterScale: Float = 1.0f,
     // Sharpen
@@ -78,7 +80,7 @@ data class SuperResParams(
     val midFrames: Int = 6,
     /** Frames shifted more than this fraction of the width/height are left out. */
     val maxShiftFraction: Float = 0.03f,
-    val sharpenAmount: Float = 0.6f,
+    val sharpenAmount: Float = 0.7f,
     /** RAW super-res: Gaussian splat width (output px) and sharpening (RAW has no phone sharpening). */
     val rawSplatSigma: Float = 0.6f,
     val rawSharpenAmount: Float = 1.0f,
