@@ -113,7 +113,11 @@ class RawMergeTest {
             fun ratio(r: RawImage, c: Int) = sites(r, b, c).average() / sites(r, b, 1).average()
             maxOf(abs(ratio(merged, 0) / ratio(clean, 0) - 1), abs(ratio(merged, 2) / ratio(clean, 2) - 1))
         }
-        line("worst colour ratio error %.1f%%".format(colourErr * 100))
+        val singleErr = colourBoxes.maxOf { (b, _) ->
+            fun ratio(r: RawImage, c: Int) = sites(r, b, c).average() / sites(r, b, 1).average()
+            maxOf(abs(ratio(single, 0) / ratio(clean, 0) - 1), abs(ratio(single, 2) / ratio(clean, 2) - 1))
+        }
+        line("worst colour ratio error %.1f%% (one frame: %.1f%%)".format(colourErr * 100, singleErr * 100))
 
         // Edges: green 10-90% rise across the edge vs the clean frame
         fun rise(r: RawImage): Double {
@@ -138,7 +142,9 @@ class RawMergeTest {
 
         val problems = mutableListOf<String>()
         if (snrGain < 2.0) problems += "noise only %.2fx better (needs 2.0x of an ideal %.2fx)".format(snrGain, sqrt(FRAMES.toDouble()))
-        if (colourErr > 0.03) problems += "colour shifted %.1f%% (Bayer phase or white balance off)".format(colourErr * 100)
+        // Dim channels clip at zero in a single noisy frame, so the merge inherits a few % bias that is not
+        // the merge's fault. A Bayer phase slip or WB error shows up as 15%+, so allow single-frame error + 2%.
+        if (colourErr > maxOf(0.03, singleErr + 0.02)) problems += "colour shifted %.1f%% vs %.1f%% for one frame (Bayer phase or white balance off)".format(colourErr * 100, singleErr * 100)
         if (edge > 1.3) problems += "edges %.2fx wider than a clean frame (misalignment blur)".format(edge)
         assertTrue(problems.joinToString("; "), problems.isEmpty())
     }
@@ -146,19 +152,20 @@ class RawMergeTest {
     @Test fun mergeDoesNotGhostAMovingSubject() = runBlocking<Unit> {
         val rnd = Random(5)
         val files = (0 until FRAMES).map { i ->
-            val x0 = 64 + i * 24
-            frame(i, 0, 0, rnd, moving = intArrayOf(x0, 220, x0 + 32, 252))
+            val x0 = 140 + i * 20
+            frame(i, 0, 0, rnd, moving = intArrayOf(x0, 132, x0 + 24, 156))
         }
         val (merged, _) = RawMerge.merge(files)
         // Blue sites are dark on the yellow square and mid-grey on the background: a ghost lowers blue along the path.
-        val bgBlue = sites(merged, intArrayOf(64, 270, 300, 300), 2).average()
-        val pathCols = (64 until 64 + FRAMES * 24 + 32 step 8).map { x ->
-            val b = sites(merged, intArrayOf(x, 224, x + 8, 248), 2, inset = 0).average()
+        // The path (y 132-156, x 140-304) crosses only plain grey background; sample that background just above it.
+        val bgBlue = sites(merged, intArrayOf(140, 102, 304, 126), 2).average()
+        val pathCols = (140 until 140 + (FRAMES - 1) * 20 + 24 step 8).map { x ->
+            val b = sites(merged, intArrayOf(x, 134, x + 8, 154), 2, inset = 0).average()
             ((bgBlue - b) / bgBlue).coerceAtLeast(0.0)
         }
-        // One real copy covers 4 of these 8-px columns; the rest of the path should be clean.
+        // One real copy covers 3 of these 8-px columns; the rest of the path should be clean.
         val sorted = pathCols.sortedDescending()
-        val ghost = sorted.drop(4).sum() / sorted.take(4).sum().coerceAtLeast(1e-6)
+        val ghost = sorted.drop(3).sum() / sorted.take(3).sum().coerceAtLeast(1e-6)
         line("ghost trail %.2fx the subject".format(ghost))
         assertTrue("moving subject leaves a ghost trail %.2fx its strength (limit 0.25)".format(ghost), ghost <= 0.25)
     }

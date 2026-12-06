@@ -72,6 +72,23 @@ abstract class UiTestBase {
 
     protected fun click(id: Int) { onUi { it.findViewById<View>(id).performClick() }; idle() }
 
+    /** Timer, grid, WB, MP, HDR and RICH live in the quick panel under the top bar; the chevron opens it. */
+    protected fun openQuickPanel() {
+        if (onUi { it.findViewById<View>(R.id.quickPanel).visibility } != View.VISIBLE) click(R.id.btnMore)
+        waitFor(slow(1000)) { onUi { it.findViewById<View>(R.id.quickPanel).isShown } }
+    }
+
+    protected fun closeQuickPanel() {
+        if (onUi { it.findViewById<View>(R.id.quickPanel).visibility } == View.VISIBLE) click(R.id.btnMore)
+    }
+
+    /** Taps a quick-panel button the way a person would: open the panel first, and only tap it if it is shown. */
+    protected fun clickQuick(id: Int) {
+        openQuickPanel()
+        check(onUi { it.findViewById<View>(id).isShown }) { "quick panel button ${'$'}{onUi { name(it.findViewById(id)) }} is not shown after opening the panel" }
+        click(id)
+    }
+
     /** Modes are the carousel's text labels. */
     protected fun selectMode(label: String) {
         onUi { a ->

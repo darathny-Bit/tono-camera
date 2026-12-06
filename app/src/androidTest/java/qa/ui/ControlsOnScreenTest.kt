@@ -52,12 +52,41 @@ class ControlsOnScreenTest : UiTestBase() {
         assertTrue(r.failures.joinToString("\n"), ok)
     }
 
+    /** With the quick panel open, its buttons and the top bar must all be on screen, tappable and not on top of each other. */
+    @Test fun quickPanelOpenInEveryMode() {
+        launch()
+        val r = report("ui-quick-panel")
+        var ok = true
+        for (m in modeLabels()) {
+            selectMode(m)
+            openQuickPanel()
+            ok = r.check("$m: quick panel opens", onUi { it.findViewById<View>(R.id.quickPanel).isShown }) && ok
+            ok = checkMode(m, r) && ok
+            ok = onUi { a ->
+                val ids = listOf(R.id.btnSettings, R.id.btnFlash, R.id.btnMore, R.id.btnLook,
+                    R.id.btnTimer, R.id.btnGrid, R.id.btnWb, R.id.btnRes, R.id.btnHdr, R.id.btnRich)
+                val rects = ids.map { a.findViewById<View>(it) }.filter { it.isShown }.map { v ->
+                    val l = IntArray(2); v.getLocationOnScreen(l); v to Rect(l[0], l[1], l[0] + v.width, l[1] + v.height)
+                }
+                var fine = true
+                for (i in rects.indices) for (j in i + 1 until rects.size) {
+                    val (a1, r1) = rects[i]; val (a2, r2) = rects[j]
+                    if (Rect.intersects(r1, r2)) fine = r.check("$m: '${name(a1)}' and '${name(a2)}' don't overlap", false, "$r1 vs $r2") && fine
+                }
+                fine
+            } && ok
+            closeQuickPanel()
+            ok = r.check("$m: quick panel closes", onUi { !it.findViewById<View>(R.id.quickPanel).isShown }) && ok
+        }
+        assertTrue(r.failures.joinToString("\n"), ok)
+    }
+
     @Test fun pickersStayOnScreen() {
         launch()
         val r = report("ui-pickers")
         var ok = true
         for ((button, picker) in listOf(R.id.btnWb to R.id.wbPicker, R.id.btnLook to R.id.lookPicker)) {
-            click(button)
+            if (button == R.id.btnWb) clickQuick(button) else click(button)
             ok = onUi { a ->
                 val p = a.findViewById<View>(picker)
                 val screen = Rect(0, 0, a.window.decorView.width, a.window.decorView.height)

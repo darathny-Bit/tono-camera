@@ -23,7 +23,7 @@ class SettingsAndModesTest : UiTestBase() {
         launch()
         val r = report("ui-settings-persist")
         // White balance: pick the second option in the picker
-        click(R.id.btnWb)
+        clickQuick(R.id.btnWb)
         val wbLabel = onUi { a ->
             val p = a.findViewById<ViewGroup>(R.id.wbPicker)
             val opt = (0 until p.childCount).map { p.getChildAt(it) as TextView }.getOrNull(1)
@@ -31,10 +31,10 @@ class SettingsAndModesTest : UiTestBase() {
         }
         idle()
         val wbPref = prefs.getInt("wb", -1)
-        click(R.id.btnRes)
+        clickQuick(R.id.btnRes)
         idle(1200)
         val resPref = prefs.getInt("resLevel", -1)
-        click(R.id.btnRich)
+        clickQuick(R.id.btnRich)
         val richPref = prefs.getBoolean("rich", false)
         scenario.close()
         launch(clearPrefs = false)
@@ -53,7 +53,7 @@ class SettingsAndModesTest : UiTestBase() {
         launch()
         val r = report("ui-resolution-button")
         val seen = mutableListOf<Int>()
-        repeat(3) { click(R.id.btnRes); idle(1200); seen += prefs.getInt("resLevel", -1) }
+        repeat(3) { clickQuick(R.id.btnRes); idle(1200); seen += prefs.getInt("resLevel", -1) }
         assertTrue(r.failures.joinToString(), r.check("Resolution cycles through 3 levels", seen.toSet().size == 3, "$seen"))
     }
 
