@@ -230,6 +230,34 @@ object NightMerge {
         }
         px = null // free the frame buffer before the finishing passes
         val framesUsed = tileWeight.average().toFloat()
+        finishYcc(yP, cb, cr, w, h, framesUsed, hdr, rich, onProgress)
+    }
+
+    /** Finishing for a merged picture that is already a display-sRGB bitmap (e.g. developed raw). */
+    suspend fun finishBitmap(bmp: Bitmap, framesUsed: Float, hdr: Boolean, rich: Boolean, onProgress: (Float) -> Unit = {}): Bitmap = withContext(Dispatchers.Default) {
+        val w = bmp.width; val h = bmp.height; val n = w * h
+        val yP = FloatArray(n); val cb = FloatArray(n); val cr = FloatArray(n)
+        val row = IntArray(w)
+        for (y in 0 until h) {
+            bmp.getPixels(row, 0, w, 0, y, w, 1)
+            for (x in 0 until w) {
+                val c = row[x]; val i = y * w + x
+                val r = ((c shr 16) and 0xFF).toFloat(); val g = ((c shr 8) and 0xFF).toFloat(); val b = (c and 0xFF).toFloat()
+                val yy = 0.299f * r + 0.587f * g + 0.114f * b
+                yP[i] = yy; cb[i] = b - yy; cr[i] = r - yy
+            }
+        }
+        bmp.recycle()
+        finishYcc(yP, cb, cr, w, h, framesUsed, hdr, rich, onProgress)
+    }
+
+    /** Denoise, optional HDR / Rich tone, sharpen; Y/Cb/Cr in 0..255 units. Returns the finished bitmap. */
+    private suspend fun finishYcc(
+        yP: FloatArray, cb: FloatArray, cr: FloatArray, w: Int, h: Int,
+        framesUsed: Float, hdr: Boolean, rich: Boolean, onProgress: (Float) -> Unit,
+    ): Bitmap {
+        val tp = Tuning.night
+        val n = w * h
         val s1 = FloatArray(n); val s2 = FloatArray(n)
 
         // Noise left after merging, from the median absolute fine detail (robust: edges are rare).
@@ -330,7 +358,7 @@ object NightMerge {
             out.setPixels(row, 0, w, 0, y, w, 1)
         }
         onProgress(1f)
-        out
+        return out
     }
 
     /**

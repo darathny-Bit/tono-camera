@@ -124,6 +124,10 @@ class MainActivity : AppCompatActivity() {
     private var lensAperture = 0.0
     private var tonemapStatus = "unknown"
     private var nightUsesExtension = false
+    /** Night / Rich merge the raw sensor data (RAW+JPEG bound); off = merge the phone's JPEGs. */
+    private val rawStackEnabled = true
+    private var rawStackBound = false
+    private var stackStatus = "not used yet"
     private lateinit var apertureWheel: ApertureWheel
     private lateinit var btnWb: TextView
     private lateinit var btnRes: TextView
@@ -578,7 +582,11 @@ class MainActivity : AppCompatActivity() {
             Lens.TELE -> teleInfo?.cameraSelector
             Lens.MAIN -> null
         } ?: CameraSelector.Builder().requireLensFacing(lensFacing).build()
-        val useNightExt = mode == Mode.NIGHT && lens == Lens.MAIN && extensionsManager?.let {
+        // Night and Rich stack RAW frames when the lens offers RAW; then the phone's own night mode is not used.
+        val stackRaw = rawStackEnabled && (mode == Mode.NIGHT || (mode == Mode.PHOTO && richActive())) &&
+            rawSupported(provider, baseSelector)
+        rawStackBound = stackRaw
+        val useNightExt = !stackRaw && mode == Mode.NIGHT && lens == Lens.MAIN && extensionsManager?.let {
             try { it.isExtensionAvailable(baseSelector, androidx.camera.extensions.ExtensionMode.NIGHT) } catch (_: Throwable) { false }
         } == true
         val cameraSelector = if (useNightExt)
@@ -588,7 +596,7 @@ class MainActivity : AppCompatActivity() {
 
         val group = UseCaseGroup.Builder().addUseCase(preview)
         if (mode != Mode.VIDEO) {
-            val raw = mode == Mode.PHOTO && look is FilmLook && recipes.rawEnabled && rawSupported(provider, cameraSelector)
+            val raw = stackRaw || (mode == Mode.PHOTO && look is FilmLook && recipes.rawEnabled && rawSupported(provider, cameraSelector))
             val hiRes = mode == Mode.PHOTO && hiResWanted() && !raw && activeLens() == null
             val icSelector = ResolutionSelector.Builder()
                 .setAspectRatioStrategy(ratio)
@@ -700,7 +708,12 @@ class MainActivity : AppCompatActivity() {
         val isoR = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE) ?: return null
         val expR = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE) ?: return null
         // Brighter than the viewfinder (night photos should look like dusk); HDR a touch darker.
-        val total = e.toDouble() * iso * (if (hdr) 0.7 else 2.6)
+        // RAW: expose for the highlights (the developer brightens the clean merge); JPEG: expose bright.
+        val total = e.toDouble() * iso * when {
+            rawStackBound -> if (hdr) 0.5 else 1.0
+            hdr -> 0.7
+            else -> 2.6
+        }
         val capMs = when {
             shake < 0.015f -> 500L   // braced or on a surface
             shake < 0.05f -> 250L
@@ -1355,15 +1368,27 @@ class MainActivity : AppCompatActivity() {
                 }
                 // Hold still for about three seconds: keep taking frames until the time is up.
                 val frames = ArrayList<ByteArray>()
+                val dngs = ArrayList<java.io.File>()
+                val useRaw = rawStackBound && ic.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG
+                val dir = java.io.File(cacheDir, "stack").apply { deleteRecursively(); mkdirs() }
                 var rotation = 0
                 val start = android.os.SystemClock.elapsedRealtime()
                 val maxFrames = if (rich) NightMerge.RICH_FRAMES else NightMerge.MAX_FRAMES
                 while (frames.size < maxFrames) {
                     val elapsed = android.os.SystemClock.elapsedRealtime() - start
                     if (!rich && elapsed >= NightMerge.HOLD_MS && frames.size >= NightMerge.MIN_FRAMES) break
-                    val (bytes, rot) = captureJpeg(ic)
-                    if (frames.isEmpty()) rotation = rot
-                    frames += bytes
+                    if (useRaw) {
+                        val dng = java.io.File(dir, "${frames.size}.dng")
+                        val jpg = java.io.File(dir, "${frames.size}.jpg")
+                        captureRawPair(ic, dng, jpg)
+                        frames += jpg.readBytes()
+                        jpg.delete()
+                        dngs += dng
+                    } else {
+                        val (bytes, rot) = captureJpeg(ic)
+                        if (frames.isEmpty()) rotation = rot
+                        frames += bytes
+                    }
                     val now = android.os.SystemClock.elapsedRealtime() - start
                     val left = ((NightMerge.HOLD_MS - now + 999) / 1000).coerceAtLeast(0)
                     if (!rich) {
@@ -1381,13 +1406,35 @@ class MainActivity : AppCompatActivity() {
                 countdown.text = "Processing…"
                 countdown.visibility = View.VISIBLE
                 shutter.progress = 0f
-                val stacked = NightMerge.merge(frames, hdr, rich) { p -> runOnUiThread { shutter.progress = p } }
+                val progress: (Float) -> Unit = { p -> runOnUiThread { shutter.progress = p } }
+                var stacked: android.graphics.Bitmap? = null
+                if (useRaw) {
+                    try {
+                        val (merged, eff) = RawMerge.merge(dngs) { p -> progress(0.55f * p) }
+                        dngs.forEach { it.delete() }
+                        val developed = RawStackDeveloper.develop(merged, softHighlights = !rich)
+                        rotation = RawStackDeveloper.turnOf(merged)
+                        progress(0.7f)
+                        stacked = NightMerge.finishBitmap(developed, eff, hdr, rich) { p -> progress(0.7f + 0.3f * p) }
+                        stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)"
+                    } catch (t: Throwable) {
+                        Log.e(TAG, "RAW merge failed, merging the JPEGs instead", t)
+                        stackStatus = "RAW merge failed (${t.javaClass.simpleName}: ${t.message}); used JPEGs"
+                        rotation = 0
+                    } finally {
+                        dir.deleteRecursively()
+                    }
+                }
+                if (stacked == null) {
+                    stacked = NightMerge.merge(frames, hdr, rich, progress)
+                    if (!useRaw) stackStatus = "JPEG merge of ${frames.size} frames"
+                }
                 shutter.progress = -1f
                 countdown.visibility = View.GONE
                 countdown.textSize = 96f
                 busy = false
                 val (uri, thumb) = PhotoDeveloper.developStackedAndSave(
-                    applicationContext, stacked, frames[0], rotation, mirror, chosenLook
+                    applicationContext, stacked!!, frames[0], rotation, mirror, chosenLook
                 )
                 CaptureTimings.saved(shot, uri)
                 lastUri = uri
@@ -1437,6 +1484,25 @@ class MainActivity : AppCompatActivity() {
             useNeutralTonemap()
         }
     }
+
+    /** One RAW+JPEG capture to files. */
+    private suspend fun captureRawPair(ic: ImageCapture, dng: java.io.File, jpg: java.io.File) =
+        kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+            var saved = 0
+            ic.takePicture(
+                ImageCapture.OutputFileOptions.Builder(dng).build(),
+                ImageCapture.OutputFileOptions.Builder(jpg).build(),
+                cameraExecutor,
+                object : ImageCapture.OnImageSavedCallback {
+                    override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                        synchronized(this) { if (++saved == 2) cont.resumeWith(Result.success(Unit)) }
+                    }
+                    override fun onError(exception: ImageCaptureException) {
+                        if (cont.isActive) cont.resumeWith(Result.failure(exception))
+                    }
+                },
+            )
+        }
 
     private suspend fun captureJpeg(ic: ImageCapture): Pair<ByteArray, Int> =
         kotlinx.coroutines.suspendCancellableCoroutine { cont ->
@@ -1798,7 +1864,7 @@ class MainActivity : AppCompatActivity() {
         btnRich.setOnClickListener {
             val on = !richOn()
             prefs.edit().putBoolean("rich", on).apply()
-            updateResLabel()
+            bindCamera()
             Toast.makeText(this, if (on) "Rich on: 4 frames merged for fuller colour and depth (12 MP)" else "Rich off", Toast.LENGTH_SHORT).show()
         }
         btnHdr.setOnClickListener {
@@ -1917,7 +1983,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage(
                 getString(R.string.updates_body, Updater.currentVersionName(this)) +
                     "\n\nViewfinder: $lookStatus\nTone curve: $tonemapStatus\nFilm RAW: $rawStatus" +
-                    "\nNight: ${if (extensionsManager?.isExtensionAvailable(CameraSelector.DEFAULT_BACK_CAMERA, androidx.camera.extensions.ExtensionMode.NIGHT) == true) "phone night mode on main lens" else "Tono merge"}" +
+                    "\nNight/Rich: ${if (rawStackBound) "Tono RAW merge" else if (nightUsesExtension) "phone night mode" else "Tono JPEG merge"}; last: $stackStatus" +
                     "\nFull sensor: $maxResReport" +
                     "\nLens depth: ${DepthEstimator.status}\nLast lens photo: ${PhotoDeveloper.lastLensNote}"
             )

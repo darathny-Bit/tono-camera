@@ -1,0 +1,272 @@
+package app.tono.camera
+
+import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.RandomAccessFile
+import java.nio.channels.FileChannel
+import kotlin.math.abs
+import kotlin.math.sqrt
+
+/**
+ * Burst merge on the raw sensor data (before any of the phone's processing), in the spirit of
+ * published burst-photography pipelines. Our own implementation:
+ *
+ *  1. Each DNG becomes a half-resolution grey image (one value per 2x2 Bayer block).
+ *  2. Reference = the sharpest of the first few frames.
+ *  3. Alignment, coarse to fine: a whole-frame shift on a 1/4 grey image, then per-tile shifts
+ *     on the grey image. Shifts are whole Bayer blocks, so the colour pattern always lines up.
+ *  4. Noise-aware robust merge: each tile's difference from the reference is compared with the
+ *     shot noise expected at that brightness; tiles that differ by more than noise (motion) fade
+ *     out, so no ghosts. Accumulated in linear light, as floats.
+ *  5. The result is a new [RawImage] with 4 extra bits of precision, ready for [RawDeveloper]
+ *     (calibrated colour from the DNG's matrices, white balance, highlight roll-off).
+ */
+object RawMerge {
+    private const val TAG = "TonoRawMerge"
+    /** Grey tile size (one grey pixel = one 2x2 Bayer block, so tiles are 32x32 sensor pixels). */
+    private const val TILE = 16
+
+    fun read(file: File): RawImage = RandomAccessFile(file, "r").use { f ->
+        DngReader.read(f.channel.map(FileChannel.MapMode.READ_ONLY, 0, f.length()))
+    }
+
+    private class Grey(val v: FloatArray, val w: Int, val h: Int)
+
+    /** Linear grey, black removed, one value per Bayer block. */
+    private fun grey(r: RawImage): Grey {
+        val gw = r.width / 2; val gh = r.height / 2
+        val out = FloatArray(gw * gh)
+        val b = r.black
+        for (y in 0 until gh) {
+            val o0 = 2 * y * r.width; val o1 = o0 + r.width
+            for (x in 0 until gw) {
+                val i = 2 * x
+                out[y * gw + x] = ((r.data[o0 + i].toInt() and 0xFFFF) - b[0] + (r.data[o0 + i + 1].toInt() and 0xFFFF) - b[1] +
+                    (r.data[o1 + i].toInt() and 0xFFFF) - b[2] + (r.data[o1 + i + 1].toInt() and 0xFFFF) - b[3]) * 0.25f
+            }
+        }
+        return Grey(out, gw, gh)
+    }
+
+    private fun shrink4(g: Grey): Grey {
+        val w = g.w / 4; val h = g.h / 4
+        val out = FloatArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            var s = 0f
+            for (yy in 0 until 4) for (xx in 0 until 4) s += g.v[(4 * y + yy) * g.w + 4 * x + xx]
+            out[y * w + x] = s / 16f
+        }
+        return Grey(out, w, h)
+    }
+
+    private fun sharpness(g: Grey): Double {
+        var s = 0.0
+        var y = 1
+        while (y < g.h) {
+            var x = 1
+            while (x < g.w) {
+                val c = g.v[y * g.w + x]
+                val dx = c - g.v[y * g.w + x - 1]; val dy = c - g.v[(y - 1) * g.w + x]
+                s += (dx * dx + dy * dy).toDouble()
+                x += 3
+            }
+            y += 3
+        }
+        return s
+    }
+
+    /** Sum of absolute differences of a block of [ref] at (x0, y0) against [img] shifted by (dx, dy). */
+    private fun cost(ref: Grey, img: Grey, x0: Int, y0: Int, bw: Int, bh: Int, dx: Int, dy: Int, step: Int): Float {
+        var s = 0f
+        var y = y0
+        while (y < y0 + bh) {
+            val sy = (y + dy).coerceIn(0, img.h - 1)
+            var x = x0
+            while (x < x0 + bw) {
+                s += abs(ref.v[y * ref.w + x] - img.v[sy * img.w + (x + dx).coerceIn(0, img.w - 1)])
+                x += step
+            }
+            y += step
+        }
+        return s
+    }
+
+    suspend fun merge(files: List<File>, onProgress: (Float) -> Unit = {}): Pair<RawImage, Float> = withContext(Dispatchers.Default) {
+        require(files.isNotEmpty())
+        // 2. Reference: sharpest of the first three.
+        val candidates = files.take(3)
+        var refIdx = 0
+        var refRaw: RawImage? = null
+        var refGrey: Grey? = null
+        var best = -1.0
+        for ((i, f) in candidates.withIndex()) {
+            val r = read(f)
+            val g = grey(r)
+            val s = sharpness(g)
+            if (s > best) { best = s; refIdx = i; refRaw = r; refGrey = g }
+        }
+        val ref = refRaw!!
+        val rg = refGrey!!
+        val rgSmall = shrink4(rg)
+        val w = ref.width; val h = ref.height
+        Log.i(TAG, "frames=${files.size} ref=$refIdx size=${w}x$h white=${ref.white} black=${ref.black.toList()}")
+        onProgress(0.1f)
+
+        val n = w * h
+        val sum = FloatArray(n)
+        val tw = (rg.w + TILE - 1) / TILE; val th = (rg.h + TILE - 1) / TILE
+        val tileW = FloatArray(tw * th)
+        // Expected noise: shot noise grows with sqrt(signal); read noise floor ~1% of range.
+        val range = (ref.white - ref.black.average().toFloat()).coerceAtLeast(64f)
+        val floor = range * 0.01f
+
+        // The reference counts once, fully.
+        for (y in 0 until h) {
+            val o = y * w
+            for (x in 0 until w) {
+                val p = ((y and 1) shl 1) or (x and 1)
+                sum[o + x] = (ref.data[o + x].toInt() and 0xFFFF) - ref.black[p]
+            }
+        }
+        for (t in tileW.indices) tileW[t] = 1f
+
+        val shiftX = IntArray(tw * th); val shiftY = IntArray(tw * th)
+        val wgt = FloatArray(tw * th); val score = FloatArray(tw * th)
+        val order = files.indices.filter { it != refIdx }
+        for ((k, fi) in order.withIndex()) {
+            val r = try { read(files[fi]) } catch (t: Throwable) { Log.w(TAG, "frame $fi unreadable", t); continue }
+            if (r.width != w || r.height != h) continue
+            val g = grey(r)
+            val gs = shrink4(g)
+            // 3a. Coarse whole-frame shift on the 1/4 grey image (covers +-48 grey px).
+            var bc = Float.MAX_VALUE; var cx = 0; var cy = 0
+            val mx = rgSmall.w / 6; val my = rgSmall.h / 6
+            for (dy in -12..12) for (dx in -12..12) {
+                val c = cost(rgSmall, gs, mx, my, rgSmall.w - 2 * mx, rgSmall.h - 2 * my, dx, dy, 2)
+                if (c < bc) { bc = c; cx = dx; cy = dy }
+            }
+            val gx = cx * 4; val gy = cy * 4
+            // 3b. Per-tile search around it on the grey image, then 4. noise-aware weight.
+            coroutineScope {
+                (0 until th).map { ty ->
+                    async {
+                        for (tx in 0 until tw) {
+                            val x0 = (tx * TILE).coerceAtMost(rg.w - TILE); val y0 = (ty * TILE).coerceAtMost(rg.h - TILE)
+                            var bb = Float.MAX_VALUE; var bx = gx; var by = gy
+                            for (dy in gy - 5..gy + 5) for (dx in gx - 5..gx + 5) {
+                                val c = cost(rg, g, x0, y0, TILE, TILE, dx, dy, 2)
+                                if (c < bb) { bb = c; bx = dx; by = dy }
+                            }
+                            // Mean absolute difference per sample vs expected noise of a difference.
+                            var mean = 0f
+                            var yy = y0
+                            while (yy < y0 + TILE) { var xx = x0; while (xx < x0 + TILE) { mean += rg.v[yy * rg.w + xx]; xx += 4 }; yy += 4 }
+                            mean /= (TILE / 4) * (TILE / 4)
+                            val sigma = sqrt(mean.coerceAtLeast(0f) * 0.5f + floor * floor * 0.25f) // grey averages 4 samples
+                            val t = ty * tw + tx
+                            shiftX[t] = bx; shiftY[t] = by
+                            score[t] = (bb / ((TILE / 2) * (TILE / 2))) / (1.13f * sigma * 1.414f)
+                        }
+                    }
+                }.awaitAll()
+            }
+            // Calibrate the noise scale on this frame: most tiles are static, so the median score is "noise".
+            val sorted = score.copyOf().also { it.sort() }
+            val med = sorted[sorted.size / 2].coerceAtLeast(1e-3f)
+            val tp = Tuning.night
+            for (t in wgt.indices) {
+                val rr = score[t] / (tp.ghostCostRatio * med)
+                wgt[t] = if (rr <= 1f) 1f else (1f / (rr * rr)).let { if (it < tp.ghostMinWeight) 0f else it }
+                tileW[t] += wgt[t]
+            }
+            // Accumulate: shift is in grey pixels = whole Bayer blocks (2 sensor pixels).
+            coroutineScope {
+                val parts = Runtime.getRuntime().availableProcessors().coerceAtLeast(2) * 2
+                val rowsPer = (h + parts - 1) / parts
+                (0 until parts).map { p ->
+                    async {
+                        val b = r.black
+                        for (y in p * rowsPer until minOf(h, (p + 1) * rowsPer)) {
+                            val ty = ((y / 2) / TILE).coerceAtMost(th - 1)
+                            val o = y * w
+                            for (x in 0 until w) {
+                                val t = ty * tw + ((x / 2) / TILE).coerceAtMost(tw - 1)
+                                val wt = wgt[t]
+                                if (wt == 0f) continue
+                                var sx = x + 2 * shiftX[t]; var sy = y + 2 * shiftY[t]
+                                // Out of frame: step back in whole blocks so the colour stays the same.
+                                while (sx < 0) sx += 2; while (sx >= w) sx -= 2
+                                while (sy < 0) sy += 2; while (sy >= h) sy -= 2
+                                val ps = ((sy and 1) shl 1) or (sx and 1)
+                                sum[o + x] += wt * ((r.data[sy * w + sx].toInt() and 0xFFFF) - b[ps])
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+            onProgress(0.1f + 0.8f * (k + 1) / order.size.coerceAtLeast(1))
+        }
+
+        // 5. Normalise into a new raw image with extra precision (black level 0).
+        val scale = (60000f / range).coerceIn(1f, 16f)
+        val data = ShortArray(n)
+        for (y in 0 until h) {
+            val ty = ((y / 2) / TILE).coerceAtMost(th - 1)
+            val o = y * w
+            for (x in 0 until w) {
+                val t = ty * tw + ((x / 2) / TILE).coerceAtMost(tw - 1)
+                val v = sum[o + x] / tileW[t] * scale
+                data[o + x] = v.coerceIn(0f, 65535f).toInt().toShort()
+            }
+        }
+        val effective = tileW.average().toFloat()
+        Log.i(TAG, "effective frames ${"%.1f".format(effective)}, scale $scale")
+        onProgress(1f)
+        RawImage(
+            width = w, height = h, cfa = ref.cfa, data = data,
+            black = FloatArray(4), white = range * scale,
+            colorMatrix1 = ref.colorMatrix1, colorMatrix2 = ref.colorMatrix2,
+            forwardMatrix1 = ref.forwardMatrix1, forwardMatrix2 = ref.forwardMatrix2,
+            illuminant1 = ref.illuminant1, illuminant2 = ref.illuminant2,
+            asShotNeutral = ref.asShotNeutral, baselineExposure = ref.baselineExposure,
+            orientation = ref.orientation, gainMaps = ref.gainMaps, warp = ref.warp,
+        ) to effective
+    }
+}
+
+/** Develops a merged raw with the phone's own colour calibration (no film recipe). */
+object RawStackDeveloper {
+    suspend fun develop(raw: RawImage, softHighlights: Boolean): android.graphics.Bitmap = withContext(Dispatchers.Default) {
+        val recipe = FilmRecipe(
+            id = "tono-stack", name = "Tono",
+            dynamicRange = if (softHighlights) FilmRecipe.DynamicRange.DR400 else FilmRecipe.DynamicRange.DR200,
+        )
+        val dev = RawDeveloper(raw, recipe, 1.0, null)
+        dev.prepare()
+        val bmp = android.graphics.Bitmap.createBitmap(dev.outWidth, dev.outHeight, android.graphics.Bitmap.Config.ARGB_8888)
+        coroutineScope {
+            val h = dev.outHeight
+            val stripes = Runtime.getRuntime().availableProcessors().coerceAtLeast(2) * 2
+            val rowsPer = (h + stripes - 1) / stripes
+            (0 until stripes).map { s ->
+                async(Dispatchers.Default) {
+                    val row = IntArray(dev.outWidth)
+                    for (y in s * rowsPer until minOf(h, (s + 1) * rowsPer)) {
+                        dev.renderRow(y, row)
+                        bmp.setPixels(row, 0, dev.outWidth, 0, y, dev.outWidth, 1)
+                    }
+                }
+            }.awaitAll()
+        }
+        Log.i("TonoRawMerge", "developed ${dev.outWidth}x${dev.outHeight} at ${dev.neutralKelvin.toInt()} K, exposure ${"%.2f".format(dev.exposure)}")
+        bmp
+    }
+
+    /** DNG orientation tag to clockwise degrees. */
+    fun turnOf(raw: RawImage) = when (raw.orientation) { 3 -> 180; 6 -> 90; 8 -> 270; else -> 0 }
+}
