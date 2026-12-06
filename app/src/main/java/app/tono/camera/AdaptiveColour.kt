@@ -25,7 +25,7 @@ object AdaptiveColour {
         ),
         C.copy(
             id = "auto-land", label = "Landscape",
-            contrast = 5.8,
+            contrast = 5.7,
             bands = C.bands.map {
                 when (it.centerDeg) {
                     145.0 -> it.copy(sat = 0.85, hueShiftDeg = -8.0)
