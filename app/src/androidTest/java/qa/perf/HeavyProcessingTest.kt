@@ -65,7 +65,7 @@ class HeavyProcessingTest {
             val mosaic = RawSuperRes.merge(files, scale)
             val big = mosaic.width.toLong() * mosaic.height > 30_000_000L
             val dev = RawStackDeveloper.develop(mosaic, softHighlights = false, chroma = !big)
-            SuperRes.sharpen(dev, Tuning.superRes.sharpenAmount)
+            SuperRes.sharpen(dev, Tuning.superRes.rawSharpenAmount)
             size = "${dev.width}x${dev.height}"
             dev.recycle()
         }

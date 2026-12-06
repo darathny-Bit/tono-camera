@@ -71,7 +71,7 @@ class RawSuperResQualityTest {
         val t0 = System.nanoTime()
         val mosaic = RawSuperRes.merge(files, scale)
         val out = RawStackDeveloper.develop(mosaic, softHighlights = false)
-        SuperRes.sharpen(out, Tuning.superRes.sharpenAmount)
+        SuperRes.sharpen(out, Tuning.superRes.rawSharpenAmount)
         val ms = (System.nanoTime() - t0) / 1e6
 
         val single = developOne(files[0])

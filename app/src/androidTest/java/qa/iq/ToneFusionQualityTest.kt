@@ -48,62 +48,66 @@ class ToneFusionQualityTest {
         }
 
         fun linLuma(c: Int) = ToneFusion.dec(ImageMetrics.luma(c).toFloat() / 255f).toDouble()
-    }
+        fun boxMean(b: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int): Double {
+            var s = 0.0; var n = 0
+            for (y in y0 until y1) for (x in x0 until x1) { s += linLuma(b.getPixel(x, y)); n++ }
+            return s / n
+        }
 
-    private fun boxMean(b: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int): Double {
-        var s = 0.0; var n = 0
-        for (y in y0 until y1) for (x in x0 until x1) { s += linLuma(b.getPixel(x, y)); n++ }
-        return s / n
-    }
+        /** Texture strength: std of linear luma over its mean (scene-relative contrast of the pattern). */
+        fun texture(b: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int): Double {
+            val v = ArrayList<Double>()
+            for (y in y0 until y1) for (x in x0 until x1) v += linLuma(b.getPixel(x, y))
+            val m = v.average()
+            return kotlin.math.sqrt(v.sumOf { (it - m) * (it - m) } / v.size)
+        }
 
-    /** Texture strength: std of linear luma over its mean (scene-relative contrast of the pattern). */
-    private fun texture(b: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int): Double {
-        val v = ArrayList<Double>()
-        for (y in y0 until y1) for (x in x0 until x1) v += linLuma(b.getPixel(x, y))
-        val m = v.average()
-        return kotlin.math.sqrt(v.sumOf { (it - m) * (it - m) } / v.size)
+
+        data class Metrics(val shadowLift: Double, val shadowDetail: Double, val highDetail: Double, val highLevel: Double,
+                           val halo: Double, val contrast: Double, val stopsOn: Double, val stopsOff: Double, val ms: Double)
+
+        /** Back-lit scene through finishBitmap with fusion at [strength] vs off. Uses the current Tuning. */
+        suspend fun measure(w: Int, h: Int, strength: Float): Metrics {
+            val off = NightMerge.finishBitmap(sceneBitmap(w, h), 8f, false, false, 0f, 0f)
+            val t0 = System.nanoTime()
+            val on = NightMerge.finishBitmap(sceneBitmap(w, h), 8f, false, false, 0f, strength)
+            val ms = (System.nanoTime() - t0) / 1e6
+            val sh = intArrayOf((w * 0.05).toInt(), (h * 0.6).toInt(), (w * 0.35).toInt(), (h * 0.9).toInt())
+            val hi = intArrayOf((w * 0.65).toInt(), (h * 0.6).toInt(), (w * 0.95).toInt(), (h * 0.9).toInt())
+            val shadowLift = boxMean(on, sh[0], sh[1], sh[2], sh[3]) / boxMean(off, sh[0], sh[1], sh[2], sh[3])
+            val shadowDetail = texture(on, sh[0], sh[1], sh[2], sh[3]) / texture(off, sh[0], sh[1], sh[2], sh[3])
+            val highDetail = texture(on, hi[0], hi[1], hi[2], hi[3]) / texture(off, hi[0], hi[1], hi[2], hi[3])
+            val highLevel = boxMean(on, hi[0], hi[1], hi[2], hi[3]) / boxMean(off, hi[0], hi[1], hi[2], hi[3])
+            val ey0 = (h * 0.1).toInt(); val ey1 = (h * 0.4).toInt(); val ex = w / 2
+            val near = (w * 0.075).toInt(); val far0 = (w * 0.094).toInt(); val far1 = (w * 0.125).toInt()
+            fun col(b: Bitmap, x: Int) = boxMean(b, x, ey0, x + 1, ey1)
+            fun halo(b: Bitmap): Double {
+                val darkFar = (far0..far1).map { col(b, ex - it) }.average()
+                val brightFar = (far0..far1).map { col(b, ex + it) }.average()
+                val darkNear = (4..near).maxOf { abs(col(b, ex - it) - darkFar) } / darkFar
+                val brightNear = (4..near).maxOf { abs(col(b, ex + it) - brightFar) } / brightFar
+                return maxOf(darkNear, brightNear)
+            }
+            fun stops(b: Bitmap) = ln((far0..far1).map { col(b, ex + it) }.average() / (far0..far1).map { col(b, ex - it) }.average()) / ln(2.0)
+            val m = Metrics(shadowLift, shadowDetail, highDetail, highLevel, halo(on) - halo(off), stops(on) / stops(off), stops(on), stops(off), ms)
+            on.recycle(); off.recycle()
+            return m
+        }
     }
 
     @Test fun fusionLiftsShadowsWithoutHalosOrFlattening() = runBlocking<Unit> {
         val r = QaReport("tone-fusion")
         val w = 1600; val h = 1200
         val strength = Tuning.night.fusionPhoto
-        val off = NightMerge.finishBitmap(sceneBitmap(w, h), 8f, false, false, 0f, 0f)
-        val t0 = System.nanoTime()
-        val on = NightMerge.finishBitmap(sceneBitmap(w, h), 8f, false, false, 0f, strength)
-        val ms = (System.nanoTime() - t0) / 1e6
-        r.info("fusion strength $strength, finishBitmap with fusion %.0f ms at %dx%d".format(ms, w, h))
-
-        // Texture boxes away from the region borders
-        val sh = intArrayOf((w * 0.05).toInt(), (h * 0.6).toInt(), (w * 0.35).toInt(), (h * 0.9).toInt())
-        val hi = intArrayOf((w * 0.65).toInt(), (h * 0.6).toInt(), (w * 0.95).toInt(), (h * 0.9).toInt())
-        val shadowLift = boxMean(on, sh[0], sh[1], sh[2], sh[3]) / boxMean(off, sh[0], sh[1], sh[2], sh[3])
-        val shadowDetail = texture(on, sh[0], sh[1], sh[2], sh[3]) / texture(off, sh[0], sh[1], sh[2], sh[3])
-        val highDetail = texture(on, hi[0], hi[1], hi[2], hi[3]) / texture(off, hi[0], hi[1], hi[2], hi[3])
-        val highLevel = boxMean(on, hi[0], hi[1], hi[2], hi[3]) / boxMean(off, hi[0], hi[1], hi[2], hi[3])
-
-        // Halo: column means across the wall/window edge (rows 10-40% of the height)
-        val ey0 = (h * 0.1).toInt(); val ey1 = (h * 0.4).toInt(); val ex = w / 2
-        fun col(b: Bitmap, x: Int) = boxMean(b, x, ey0, x + 1, ey1)
-        fun halo(b: Bitmap): Double {
-            val darkFar = (150..200).map { col(b, ex - it) }.average()
-            val brightFar = (150..200).map { col(b, ex + it) }.average()
-            val darkNear = (4..120).maxOf { abs(col(b, ex - it) - darkFar) } / darkFar
-            val brightNear = (4..120).maxOf { abs(col(b, ex + it) - brightFar) } / brightFar
-            return maxOf(darkNear, brightNear)
-        }
-        fun stops(b: Bitmap) = ln((150..200).map { col(b, ex + it) }.average() / (150..200).map { col(b, ex - it) }.average()) / ln(2.0)
-        val haloOn = halo(on); val haloOff = halo(off)
-        val contrast = stops(on) / stops(off)
-        r.info("window vs wall: %.2f stops with fusion, %.2f without".format(stops(on), stops(off)))
-        r.info("highlight level %.2fx".format(highLevel))
-
-        var ok = r.metric("Shadow brightness vs fusion off", shadowLift, "x", 1.10, higherIsBetter = true)
-        ok = r.metric("Shadow texture vs fusion off", shadowDetail, "x", 1.10, higherIsBetter = true) && ok
-        ok = r.metric("Highlight texture vs fusion off", highDetail, "x", 0.95, higherIsBetter = true) && ok
-        ok = r.metric("Halo beside a high-contrast edge (extra over fusion off)", haloOn - haloOff, "", 0.05) && ok
-        ok = r.metric("Global contrast kept (window/wall stops vs fusion off)", contrast, "x", 0.70, higherIsBetter = true) && ok
-        on.recycle(); off.recycle()
+        val m = measure(w, h, strength)
+        r.info("fusion strength $strength, finishBitmap with fusion %.0f ms at %dx%d".format(m.ms, w, h))
+        r.info("window vs wall: %.2f stops with fusion, %.2f without".format(m.stopsOn, m.stopsOff))
+        r.info("highlight level %.2fx".format(m.highLevel))
+        var ok = r.metric("Shadow brightness vs fusion off", m.shadowLift, "x", 1.10, higherIsBetter = true)
+        ok = r.metric("Shadow texture vs fusion off", m.shadowDetail, "x", 1.10, higherIsBetter = true) && ok
+        ok = r.metric("Highlight texture vs fusion off", m.highDetail, "x", 0.95, higherIsBetter = true) && ok
+        ok = r.metric("Halo beside a high-contrast edge (extra over fusion off)", m.halo, "", 0.05) && ok
+        ok = r.metric("Global contrast kept (window/wall stops vs fusion off)", m.contrast, "x", 0.70, higherIsBetter = true) && ok
         assertTrue(r.failures.joinToString("\n"), ok)
     }
 }
