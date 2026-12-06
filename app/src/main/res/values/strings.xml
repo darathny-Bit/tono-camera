@@ -9,6 +9,7 @@
     <string name="timer">Timer</string>
     <string name="grid">Grid</string>
     <string name="look">Colour look</string>
+    <string name="look_film">Film</string>
     <string name="brightness">Brightness</string>
     <string name="locked">AE/AF locked</string>
     <string name="need_camera">Tono needs camera access to take photos.</string>
