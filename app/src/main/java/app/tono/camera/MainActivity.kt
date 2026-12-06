@@ -1435,7 +1435,8 @@ class MainActivity : AppCompatActivity() {
                         rotation = RawStackDeveloper.turnOf(merged)
                         progress(0.7f)
                         val micro = if (quick) Tuning.night.microContrast else 0f
-                        stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro) { p -> progress(0.7f + 0.3f * p) }
+                        val fusion = when { rich -> Tuning.night.fusionRich; photo -> Tuning.night.fusionPhoto; else -> Tuning.night.fusionNight }
+                        stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro, fusion) { p -> progress(0.7f + 0.3f * p) }
                         stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)"
                     } catch (t: Throwable) {
                         Log.e(TAG, "RAW merge failed, merging the JPEGs instead", t)

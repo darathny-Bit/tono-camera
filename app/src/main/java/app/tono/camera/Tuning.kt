@@ -47,6 +47,10 @@ data class NightParams(
     val richChroma: Float = 1.06f,
     /** Small-radius local contrast for Photo and Rich. */
     val microContrast: Float = 0.25f,
+    /** Exposure-fusion local tone mapping strength (0 = off). HDR toggle uses its own stronger map. */
+    val fusionPhoto: Float = 0.5f,
+    val fusionRich: Float = 0.7f,
+    val fusionNight: Float = 0.6f,
     // Sharpen
     val sharpenThresholdSigma: Float = 2.5f,
     val sharpenAmount: Float = 0.6f,
