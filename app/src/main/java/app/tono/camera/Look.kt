@@ -47,12 +47,12 @@ data class Look(
          */
         val CLASSIC = Look(
             id = "classic", label = "Classic",
-            warmth = 0.02, saturation = 0.90, chromaKnee = 0.30,
+            warmth = 0.02, saturation = 0.92, chromaKnee = 0.30,
             bands = listOf(
                 HueBand(29.0, 30.0, 1.08, 3.0, 1.0),     // reds stay rich
-                HueBand(60.0, 25.0, 0.90, 0.0, 1.0),     // skin / orange
+                HueBand(60.0, 25.0, 0.90, 0.0, 0.96),    // skin / orange
                 HueBand(110.0, 30.0, 0.97, -4.0, 1.0),   // yellow
-                HueBand(145.0, 35.0, 0.88, -8.0, 0.97),  // greens toward olive
+                HueBand(145.0, 35.0, 0.88, -6.0, 0.97),  // greens toward olive
                 HueBand(195.0, 30.0, 0.88, 5.0, 1.0),    // cyan toward blue
                 HueBand(262.0, 30.0, 0.97, -2.0, 0.95),  // deeper blues
                 HueBand(330.0, 35.0, 0.92, 0.0, 1.0),    // magenta
@@ -65,7 +65,7 @@ data class Look(
         /** Vivid: richer colour and punch, deep shadows, warm but cleaner highlights. */
         val VIVID = Look(
             id = "vivid", label = "Vivid",
-            warmth = 0.015, saturation = 1.10, chromaKnee = 0.32,
+            warmth = 0.015, saturation = 1.12, chromaKnee = 0.32,
             bands = listOf(
                 HueBand(29.0, 30.0, 1.05, 2.0, 1.0),
                 HueBand(60.0, 25.0, 0.84, 0.0, 1.0),
@@ -139,7 +139,9 @@ data class Look(
         val h2 = (hue + shift * cw) * PI / 180.0
         val l2 = lum * lightMul
         // Tints mostly colour the neutrals (greys, whites, blacks), not skin or foliage.
-        val tw = 1 - 0.8 * cw
+        val skinD = ((hue - 60.0 + 540.0) % 360.0) - 180.0
+        val skinBump = exp(-0.5 * (skinD / 25.0).pow(2)) * (chroma / 0.02).coerceIn(0.0, 1.0)
+        val tw = (1 - 0.8 * cw) * (1 - 0.85 * skinBump)
         val a2 = c2 * cos(h2) + tw * (shadowTint.first * (1 - l2) + highlightTint.first * l2)
         val b2 = c2 * sin(h2) + tw * (shadowTint.second * (1 - l2) + highlightTint.second * l2)
 
