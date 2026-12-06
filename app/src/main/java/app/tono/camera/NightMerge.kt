@@ -9,6 +9,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -107,7 +109,7 @@ object NightMerge {
     /**
      * Merges a burst. [onProgress] gets 0..1. Returns the finished, not-yet-turned picture.
      */
-    suspend fun merge(frames: List<ByteArray>, onProgress: (Float) -> Unit = {}): Bitmap = withContext(Dispatchers.Default) {
+    suspend fun merge(frames: List<ByteArray>, hdr: Boolean = false, onProgress: (Float) -> Unit = {}): Bitmap = withContext(Dispatchers.Default) {
         // 1. Lucky reference.
         val scores = frames.map { sharpness(it) }
         val refIndex = scores.indices.maxByOrNull { scores[it] } ?: 0
@@ -137,14 +139,15 @@ object NightMerge {
         refBmp.recycle()
 
         val others = frames.indices.filter { it != refIndex }
-        val px = IntArray(n)
+        var px: IntArray? = IntArray(n)
         val shiftX = FloatArray(tw * th); val shiftY = FloatArray(tw * th); val wgt = FloatArray(tw * th)
         for ((k, fi) in others.withIndex()) {
             val bmp = decode(frames[fi])
             if (bmp.width != w || bmp.height != h) { bmp.recycle(); continue }
             val (half, _, _) = halfLuma(bmp)
             // Whole frame as one array: per-tile shifts jump between rows, so row caching thrashes.
-            bmp.getPixels(px, 0, w, 0, 0, w, h)
+            val pxa = px!!
+            bmp.getPixels(pxa, 0, w, 0, 0, w, h)
             bmp.recycle()
             val (gx, gy) = globalShift(refHalf, half, hw, hh)
             // 2. Per-tile search (half-res tiles of TILE/2) around the global shift, sub-pixel.
@@ -199,7 +202,7 @@ object NightMerge {
                                 val ix = floor(sx).toInt().coerceIn(0, w - 2); val iy = floor(sy).toInt().coerceIn(0, h - 2)
                                 val fx = (sx - ix).coerceIn(0f, 1f); val fy = (sy - iy).coerceIn(0f, 1f)
                                 val o = iy * w + ix
-                                val a = px[o]; val b = px[o + 1]; val c = px[o + w]; val d = px[o + w + 1]
+                                val a = pxa[o]; val b = pxa[o + 1]; val c = pxa[o + w]; val d = pxa[o + w + 1]
                                 val w00 = (1 - fx) * (1 - fy); val w10 = fx * (1 - fy); val w01 = (1 - fx) * fy; val w11 = fx * fy
                                 val i = y * w + x
                                 sumR[i] += wt * (w00 * ((a shr 16) and 0xFF) + w10 * ((b shr 16) and 0xFF) + w01 * ((c shr 16) and 0xFF) + w11 * ((d shr 16) and 0xFF))
@@ -222,31 +225,70 @@ object NightMerge {
             val yy = 0.299f * r + 0.587f * g + 0.114f * b
             yP[i] = yy; cb[i] = b - yy; cr[i] = r - yy
         }
+        px = null // free the frame buffer before the finishing passes
         val framesUsed = tileWeight.average().toFloat()
-        Log.i(TAG, "effective frames ${"%.1f".format(framesUsed)}")
-        boxBlur(cb, w, h, 4)
-        boxBlur(cr, w, h, 4)
-        onProgress(0.88f)
+        val s1 = FloatArray(n); val s2 = FloatArray(n)
 
-        // Edge-aware smoothing of brightness where it's dark and flat; then a thresholded sharpen.
-        val soft = yP.copyOf()
-        boxBlur(soft, w, h, 1)
-        val residual = (1f / sqrt(framesUsed.coerceAtLeast(1f))).coerceIn(0.2f, 1f)
-        for (i in 0 until n) {
-            val d = abs(yP[i] - soft[i])
-            val dark = 1f - (soft[i] / 255f).coerceIn(0f, 1f)
-            val k = residual * (0.4f + 0.6f * dark) * (1f - (d / 10f).coerceIn(0f, 1f))
-            yP[i] += (soft[i] - yP[i]) * k
+        // Noise left after merging, from the median absolute fine detail (robust: edges are rare).
+        System.arraycopy(yP, 0, s1, 0, n)
+        boxBlur(s1, w, h, 1)
+        val sigma = run {
+            val hist = IntArray(256); var cnt = 0
+            var i = 0
+            while (i < n) { hist[abs(yP[i] - s1[i]).times(8).toInt().coerceIn(0, 255)]++; cnt++; i += 7 }
+            var acc = 0; var bin = 0
+            while (bin < 255 && acc + hist[bin] < cnt / 2) { acc += hist[bin]; bin++ }
+            (bin / 8f * 1.4826f * 1.6f).coerceIn(0.4f, 12f)
         }
-        // Sharpen: unsharp mask radius 2, only on real detail (above a small threshold).
-        System.arraycopy(yP, 0, soft, 0, n)
-        boxBlur(soft, w, h, 2)
+        Log.i(TAG, "effective frames ${"%.1f".format(framesUsed)}, residual noise sigma ${"%.2f".format(sigma)}, hdr=$hdr")
+        onProgress(0.84f)
+
+        // Colour noise: wide blur of the colour difference channels (the eye barely sees colour detail).
+        boxBlur(cb, w, h, 6)
+        boxBlur(cr, w, h, 6)
+
+        // Brightness noise: edge-preserving guided filter; stronger in the dark where noise shows most.
+        guided(yP, s1, s2, w, h, 3) { m -> val k = 2.2f * sigma * (1.6f - m / 255f); k * k }
         for (i in 0 until n) {
-            val detail = yP[i] - soft[i]
+            val dark = 1f - (yP[i] / 255f).coerceIn(0f, 1f)
+            val k = 0.65f + 0.35f * dark
+            yP[i] += (s1[i] - yP[i]) * k
+        }
+        onProgress(0.9f)
+
+        if (hdr) {
+            // Local tone map on log brightness: compress the large-scale light (edge-aware base),
+            // keep the fine detail. Shadows come up, bright lights stay put.
+            for (i in 0 until n) s2[i] = ln(yP[i].coerceAtLeast(0.5f) / 255f)
+            System.arraycopy(s2, 0, yP, 0, n) // yP holds log brightness for now
+            val r = (maxOf(w, h) / 80).coerceAtLeast(8)
+            guided(yP, s1, s2, w, h, r) { 0.04f }
+            var maxBase = -10f
+            for (i in 0 until n step 13) if (s1[i] > maxBase) maxBase = s1[i]
+            val anchor = minOf(maxBase, ln(0.92f))
+            for (i in 0 until n) {
+                val l = yP[i]; val base = s1[i]
+                val newBase = anchor + (base - anchor) * 0.55f
+                val gain = exp(newBase - base).coerceIn(0.8f, 4f)
+                val y = exp(l) * 255f * gain
+                yP[i] = y
+                // Chroma follows brightness, a little less so colours don't get garish.
+                val cg = 1f + (gain - 1f) * 0.85f
+                cb[i] *= cg; cr[i] *= cg
+            }
+            onProgress(0.93f)
+        }
+
+        // Sharpen: unsharp mask radius 2 on detail clearly above the noise only.
+        System.arraycopy(yP, 0, s1, 0, n)
+        boxBlur(s1, w, h, 2)
+        val thr = 2.5f * sigma
+        for (i in 0 until n) {
+            val detail = yP[i] - s1[i]
             val a = abs(detail)
-            if (a > 1.5f) yP[i] += 0.7f * (if (detail > 0) a - 1.5f else -(a - 1.5f))
+            if (a > thr) yP[i] += 0.6f * (if (detail > 0) a - thr else -(a - thr))
         }
-        onProgress(0.95f)
+        onProgress(0.96f)
 
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val row = IntArray(w)
@@ -263,6 +305,28 @@ object NightMerge {
         }
         onProgress(1f)
         out
+    }
+
+    /**
+     * Self-guided filter (edge-preserving smoothing) of [p] with box radius [r]. The result goes in
+     * [out]; [tmp] is scratch. [eps] gives the smoothing strength for a local mean.
+     */
+    private suspend fun guided(p: FloatArray, out: FloatArray, tmp: FloatArray, w: Int, h: Int, r: Int, eps: (Float) -> Float) {
+        val n = w * h
+        System.arraycopy(p, 0, out, 0, n)
+        for (i in 0 until n) tmp[i] = p[i] * p[i]
+        boxBlur(out, w, h, r)
+        boxBlur(tmp, w, h, r)
+        for (i in 0 until n) {
+            val m = out[i]
+            val v = (tmp[i] - m * m).coerceAtLeast(0f)
+            val a = v / (v + eps(m))
+            tmp[i] = a
+            out[i] = m - a * m
+        }
+        boxBlur(tmp, w, h, r)
+        boxBlur(out, w, h, r)
+        for (i in 0 until n) out[i] = tmp[i] * p[i] + out[i]
     }
 
     /** Separable box blur of radius [r], two passes, in place. */

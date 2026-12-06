@@ -127,6 +127,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var apertureWheel: ApertureWheel
     private lateinit var btnWb: TextView
     private lateinit var btnRes: TextView
+    private lateinit var btnHdr: TextView
     private lateinit var wbPicker: LinearLayout
     private lateinit var level: LevelIndicator
     private var wbMode = CameraMetadata.CONTROL_AWB_MODE_AUTO
@@ -205,6 +206,7 @@ class MainActivity : AppCompatActivity() {
         apertureWheel = findViewById(R.id.apertureWheel)
         btnWb = findViewById(R.id.btnWb)
         btnRes = findViewById(R.id.btnRes)
+        btnHdr = findViewById(R.id.btnHdr)
         wbPicker = findViewById(R.id.wbPicker)
         level = findViewById(R.id.level)
         previewView = findViewById(R.id.preview)
@@ -1265,6 +1267,7 @@ class MainActivity : AppCompatActivity() {
         val cam = camera
         val exposure = cam?.cameraInfo?.exposureState
         val priorIndex = exposure?.exposureCompensationIndex ?: 0
+        val hdr = nightHdr()
         blink()
         countdown.textSize = 26f
         countdown.text = getString(R.string.night_hold)
@@ -1273,9 +1276,11 @@ class MainActivity : AppCompatActivity() {
             try {
                 // A stop brighter than usual; averaging the frames takes the extra noise back out.
                 if (exposure != null && exposure.isExposureCompensationSupported) {
-                    val plusOne = (1f / exposure.exposureCompensationStep.toFloat()).roundToInt()
+                    // HDR: a stop darker instead, so highlights keep detail; the merge lifts the shadows.
+                    val stop = (1f / exposure.exposureCompensationStep.toFloat()).roundToInt()
                     val range = exposure.exposureCompensationRange
-                    cam!!.cameraControl.setExposureCompensationIndex((priorIndex + plusOne).coerceIn(range.lower, range.upper))
+                    val ev = if (hdr) -stop else stop
+                    cam!!.cameraControl.setExposureCompensationIndex((priorIndex + ev).coerceIn(range.lower, range.upper))
                     delay(500)
                 }
                 // Hold still for about three seconds: keep taking frames until the time is up.
@@ -1299,7 +1304,7 @@ class MainActivity : AppCompatActivity() {
                 countdown.textSize = 22f
                 countdown.text = "Processing…"
                 shutter.progress = 0f
-                val stacked = NightMerge.merge(frames) { p -> runOnUiThread { shutter.progress = p } }
+                val stacked = NightMerge.merge(frames, hdr) { p -> runOnUiThread { shutter.progress = p } }
                 shutter.progress = -1f
                 countdown.visibility = View.GONE
                 countdown.textSize = 96f
@@ -1637,7 +1642,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun hiResWanted() = prefs.getBoolean("hiRes", true)
 
+    private fun nightHdr() = prefs.getBoolean("nightHdr", false)
+
+    private fun updateHdrButton() {
+        btnHdr.visibility = if (mode == Mode.NIGHT && !nightUsesExtension) View.VISIBLE else View.GONE
+        btnHdr.alpha = if (nightHdr()) 1f else 0.45f
+        btnHdr.paintFlags = if (nightHdr()) btnHdr.paintFlags and android.graphics.Paint.STRIKE_THRU_TEXT_FLAG.inv()
+            else btnHdr.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
+    }
+
     private fun setupResolution() {
+        btnHdr.setOnClickListener {
+            val on = !nightHdr()
+            prefs.edit().putBoolean("nightHdr", on).apply()
+            updateHdrButton()
+            Toast.makeText(this, if (on) "Night HDR on: brighter shadows, held-back highlights" else "Night HDR off", Toast.LENGTH_SHORT).show()
+        }
         btnRes.setOnClickListener {
             prefs.edit().putBoolean("hiRes", !hiResWanted()).apply()
             pendingResToast = true
@@ -1680,6 +1700,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateResLabel() {
+        updateHdrButton()
         checkMaxRes()
         val base = imageCapture?.resolutionInfo?.resolution
         val size = when {
