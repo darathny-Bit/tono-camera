@@ -81,7 +81,7 @@ class RawNightScore(private val w: Int = 800, private val h: Int = 600) {
         val dev = RawStackDeveloper.develop(raw, softHighlights = !photo)
         val micro = if (photo) Tuning.night.microContrast else 0f
         val fusion = if (photo) Tuning.night.fusionPhoto else Tuning.night.fusionNight
-        return NightMerge.finishBitmap(dev, eff, false, false, micro, fusion)
+        return NightMerge.finishBitmap(dev, eff, false, false, micro, fusion, neural = !photo)
     }
 
     data class Result(val score: Double, val metrics: Map<String, Double>, val ms: Double)

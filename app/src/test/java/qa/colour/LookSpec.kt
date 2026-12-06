@@ -128,6 +128,9 @@ data class LookSpec(
             blackDrop = 2.0..12.0, whiteL = 88.0..98.5, maxMidGreyShift = 4.0, maxMonoChroma = 4.0,
         )
 
-        val byName = listOf(NATURAL, CLASSIC, VIVID, MONO).associateBy { it.name }
+        /** Auto starts from Classic (the viewfinder shows Classic); the per-scene blends are checked in AdaptiveColourTest. */
+        val AUTO = CLASSIC.copy(name = "Auto")
+
+        val byName = listOf(NATURAL, CLASSIC, AUTO, VIVID, MONO).associateBy { it.name }
     }
 }
