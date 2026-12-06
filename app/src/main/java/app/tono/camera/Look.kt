@@ -37,6 +37,8 @@ data class Look(
     val shadowTint: Pair<Double, Double> = 0.0 to 0.0,
     val highlightTint: Pair<Double, Double> = 0.0 to 0.0,
     val mono: Boolean = false,
+    /** Extra hue turn for dark greens only (conifers, shade), toward olive. */
+    val darkGreenShiftDeg: Double = 0.0,
 ) {
     companion object {
         val NATURAL = Look(id = "natural", label = "Natural", identity = true)
@@ -47,7 +49,7 @@ data class Look(
          */
         val CLASSIC = Look(
             id = "classic", label = "Classic",
-            warmth = 0.02, saturation = 0.92, chromaKnee = 0.30,
+            warmth = 0.02, saturation = 0.95, chromaKnee = 0.30,
             bands = listOf(
                 HueBand(29.0, 30.0, 1.08, 3.0, 1.0),     // reds stay rich
                 HueBand(60.0, 25.0, 0.90, 0.0, 0.96),    // skin / orange
@@ -58,6 +60,7 @@ data class Look(
                 HueBand(330.0, 35.0, 0.92, 0.0, 1.0),    // magenta
             ),
             // Curve on OKLab lightness: true blacks, highlights rolled off below paper white.
+            darkGreenShiftDeg = -12.0,
             contrast = 5.5, pivot = 0.51, black = 0.02, white = 0.93,
             shadowTint = -0.003 to -0.004, highlightTint = 0.004 to 0.016,
         )
@@ -65,7 +68,7 @@ data class Look(
         /** Vivid: richer colour and punch, deep shadows, warm but cleaner highlights. */
         val VIVID = Look(
             id = "vivid", label = "Vivid",
-            warmth = 0.015, saturation = 1.12, chromaKnee = 0.32,
+            warmth = 0.015, saturation = 1.15, chromaKnee = 0.32,
             bands = listOf(
                 HueBand(29.0, 30.0, 1.05, 2.0, 1.0),
                 HueBand(60.0, 25.0, 0.84, 0.0, 1.0),
@@ -134,6 +137,11 @@ data class Look(
             satMul *= 1 + w * (band.sat - 1)
             shift += w * band.hueShiftDeg
             lightMul *= 1 + w * cw * (band.light - 1)
+        }
+        if (darkGreenShiftDeg != 0.0) {
+            val gd = ((hue - 145.0 + 540.0) % 360.0) - 180.0
+            val dark = ((0.62 - lum) / 0.25).coerceIn(0.0, 1.0)
+            shift += exp(-0.5 * (gd / 30.0).pow(2)) * dark * darkGreenShiftDeg
         }
         val c2 = chromaKnee * tanh(chroma * satMul / chromaKnee)
         val h2 = (hue + shift * cw) * PI / 180.0
