@@ -52,7 +52,9 @@ object ColourEvaluator {
 
         // Hue is unstable for near-grey colours, so hue checks use only patches with real colour.
         val skin = results.filter { it.patch.group == Patch.Group.SKIN }
-        val skinGain = skin.maxOf { it.chromaGain }
+        // A ratio is unstable on pale, low-colour skin (C* under 15), so there the limit is on the
+        // absolute chroma change instead: the same ratio applied to a C* of 15.
+        val skinGain = skin.maxOf { if (it.ref.chroma >= 15) it.chromaGain else 1 + (it.out.chroma - it.ref.chroma) / 15.0 }
         val skinHue = skin.filter { it.ref.chroma >= 10 }.maxOf { abs(it.hueShift) }
         check(skinGain <= spec.maxSkinChromaGain) { "skin saturation x%.2f > x%.2f (skin looks orange/red)".format(skinGain, spec.maxSkinChromaGain) }
         check(skinHue <= spec.maxSkinHueShift) { "skin hue shifted %.1f° > %.1f°".format(skinHue, spec.maxSkinHueShift) }
