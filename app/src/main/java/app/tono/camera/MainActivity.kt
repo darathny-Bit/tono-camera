@@ -131,6 +131,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnRich: TextView
     private lateinit var wbPicker: LinearLayout
     private lateinit var level: LevelIndicator
+    private lateinit var nightGuide: NightGuide
     private var wbMode = CameraMetadata.CONTROL_AWB_MODE_AUTO
     private var extensionsManager: androidx.camera.extensions.ExtensionsManager? = null
     private var nightExtension = false
@@ -211,6 +212,7 @@ class MainActivity : AppCompatActivity() {
         btnRich = findViewById(R.id.btnRich)
         wbPicker = findViewById(R.id.wbPicker)
         level = findViewById(R.id.level)
+        nightGuide = findViewById(R.id.nightGuide)
         previewView = findViewById(R.id.preview)
         focusRing = findViewById(R.id.focusRing)
         grid = findViewById(R.id.grid)
@@ -678,6 +680,41 @@ class MainActivity : AppCompatActivity() {
      * Ask the camera for a plain sRGB tone curve instead of its own contrasty one, so the look
      * starts from a calm, neutral image. Skipped if the camera doesn't offer it.
      */
+    /** Night's own long exposure (time ns, ISO) while a Night burst is being taken, else null. */
+    private var manualNight: Pair<Long, Int>? = null
+
+    /**
+     * Night exposure like a long-exposure camera: each frame exposes as long as the hand shake
+     * allows (up to 1/2 s when braced), at the lowest ISO that gets the brightness. Fewer, cleaner
+     * frames beat many noisy ones. Returns a description, or null if the camera has no manual control.
+     */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun planNightExposure(hdr: Boolean): String? {
+        val cam = camera ?: return null
+        val st = lastSettled ?: return null
+        val e = st.exposureNs ?: return null
+        val iso = st.iso ?: return null
+        val info = Camera2CameraInfo.from(cam.cameraInfo)
+        val caps = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: return null
+        if (CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR !in caps) return null
+        val isoR = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE) ?: return null
+        val expR = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE) ?: return null
+        // Brighter than the viewfinder (night photos should look like dusk); HDR a touch darker.
+        val total = e.toDouble() * iso * (if (hdr) 0.7 else 2.6)
+        val capMs = when {
+            shake < 0.015f -> 500L   // braced or on a surface
+            shake < 0.05f -> 250L
+            shake < 0.12f -> 125L
+            else -> 66L
+        }
+        val cap = minOf(capMs * 1_000_000L, expR.upper)
+        val t = (total / isoR.lower).toLong().coerceIn(maxOf(expR.lower, e.coerceAtMost(cap)), cap)
+        val newIso = (total / t).roundToInt().coerceIn(isoR.lower, isoR.upper)
+        manualNight = t to newIso
+        useNeutralTonemap()
+        return "preview ${e / 1_000_000.0}ms ISO$iso -> ${t / 1_000_000}ms ISO$newIso (shake ${"%.3f".format(shake)})"
+    }
+
     @OptIn(ExperimentalCamera2Interop::class)
     private fun useNeutralTonemap() {
         val cam = camera ?: return
@@ -698,6 +735,13 @@ class MainActivity : AppCompatActivity() {
                     options.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it)
                     Log.i(TAG, "Night fps range $it")
                 }
+            }
+            manualNight?.let { (t, iso) ->
+                options.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
+                options.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, t)
+                options.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, iso)
+                options.setCaptureRequestOption(CaptureRequest.SENSOR_FRAME_DURATION, t)
+                options.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, true)
             }
             if (CameraMetadata.TONEMAP_MODE_PRESET_CURVE !in modes) {
                 tonemapStatus = "camera default (sRGB curve not offered)"
@@ -1281,13 +1325,27 @@ class MainActivity : AppCompatActivity() {
         val priorIndex = exposure?.exposureCompensationIndex ?: 0
         val hdr = !rich && nightHdr()
         blink()
-        countdown.textSize = 26f
-        countdown.text = getString(R.string.night_hold)
-        countdown.visibility = View.VISIBLE
+        if (rich) {
+            countdown.textSize = 26f
+            countdown.text = getString(R.string.night_hold)
+            countdown.visibility = View.VISIBLE
+        } else {
+            nightGuide.secondsLeft = (NightMerge.HOLD_MS / 1000).toInt()
+            nightGuide.progress = 0f
+            nightGuide.label = getString(R.string.night_hold)
+            nightGuide.visibility = View.VISIBLE
+            level.visibility = View.INVISIBLE
+        }
+        var manualPlan: String? = null
         lifecycleScope.launch {
             try {
+                if (!rich) {
+                    manualPlan = planNightExposure(hdr)
+                    Log.i(TAG, "Night exposure: ${manualPlan ?: "auto (+1 EV)"}")
+                    if (manualPlan != null) delay(manualNight!!.first / 1_000_000 * 2 + 300)
+                }
                 // A stop brighter than usual; averaging the frames takes the extra noise back out.
-                if (exposure != null && exposure.isExposureCompensationSupported) {
+                if (manualPlan == null && exposure != null && exposure.isExposureCompensationSupported) {
                     // HDR: a stop darker instead, so highlights keep detail; the merge lifts the shadows.
                     val stop = (1f / exposure.exposureCompensationStep.toFloat()).roundToInt()
                     val range = exposure.exposureCompensationRange
@@ -1308,15 +1366,20 @@ class MainActivity : AppCompatActivity() {
                     frames += bytes
                     val now = android.os.SystemClock.elapsedRealtime() - start
                     val left = ((NightMerge.HOLD_MS - now + 999) / 1000).coerceAtLeast(0)
-                    countdown.text = if (left > 0) "${getString(R.string.night_hold)}  $left" else getString(R.string.night_hold)
+                    if (!rich) {
+                        nightGuide.secondsLeft = left.toInt().coerceAtLeast(1)
+                        nightGuide.progress = (now.toFloat() / NightMerge.HOLD_MS).coerceIn(0f, 1f)
+                    }
                     shutter.progress = if (rich) frames.size.toFloat() / maxFrames
                         else (now.toFloat() / NightMerge.HOLD_MS).coerceIn(0f, 1f)
                 }
                 CaptureTimings.captured(shot)
+                endNightGuide()
                 cam?.cameraControl?.setExposureCompensationIndex(priorIndex)
                 shutterTick()
                 countdown.textSize = 22f
                 countdown.text = "Processing…"
+                countdown.visibility = View.VISIBLE
                 shutter.progress = 0f
                 val stacked = NightMerge.merge(frames, hdr, rich) { p -> runOnUiThread { shutter.progress = p } }
                 shutter.progress = -1f
@@ -1331,6 +1394,7 @@ class MainActivity : AppCompatActivity() {
                 showThumb(thumb)
             } catch (t: Throwable) {
                 Log.e(TAG, "Night capture failed", t)
+                endNightGuide()
                 shutter.progress = -1f
                 cam?.cameraControl?.setExposureCompensationIndex(priorIndex)
                 countdown.visibility = View.GONE
@@ -1338,6 +1402,15 @@ class MainActivity : AppCompatActivity() {
                 busy = false
                 Toast.makeText(this@MainActivity, if (rich) "Rich photo failed" else "Night photo failed", Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    private fun endNightGuide() {
+        nightGuide.visibility = View.GONE
+        level.visibility = View.VISIBLE
+        if (manualNight != null) {
+            manualNight = null
+            useNeutralTonemap()
         }
     }
 
@@ -1569,12 +1642,16 @@ class MainActivity : AppCompatActivity() {
             val g = sm.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY)
                 ?: sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)
             g?.let { sm.registerListener(levelListener, it, android.hardware.SensorManager.SENSOR_DELAY_UI) }
+            sm.getDefaultSensor(android.hardware.Sensor.TYPE_GYROSCOPE)?.let {
+                sm.registerListener(gyroListener, it, android.hardware.SensorManager.SENSOR_DELAY_GAME)
+            }
         }
     }
 
     override fun onPause() {
         super.onPause()
         sensorManager?.unregisterListener(levelListener)
+        sensorManager?.unregisterListener(gyroListener)
     }
 
     // ---------------------------------------------------------------- leveller
@@ -1586,12 +1663,30 @@ class MainActivity : AppCompatActivity() {
             val x = e.values[0]; val y = e.values[1]; val z = e.values[2]
             val g = kotlin.math.sqrt(x * x + y * y + z * z)
             // Pointing at the sky or the floor: there is no horizon to level.
-            if (g < 1f || abs(z) / g > 0.85f) { level.setTilt(null); return }
+            if (g < 1f || abs(z) / g > 0.85f) { level.setTilt(null); nightGuide.setTilt(null, 0f); return }
             val phi = Math.toDegrees(kotlin.math.atan2(x.toDouble(), y.toDouble())).toFloat()
             smoothPhi = if (smoothPhi.isNaN() || abs(phi - smoothPhi) > 30f) phi else smoothPhi + 0.25f * (phi - smoothPhi)
             val base = (Math.round(smoothPhi / 90f) * 90).toFloat()
             val tilt = smoothPhi - base
             level.setTilt(if (abs(tilt) <= 12f) tilt else null, base)
+            nightGuide.setTilt(if (abs(tilt) <= 12f) tilt else null, base)
+        }
+        override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+    }
+
+    /** Hand shake in rad/s, smoothed; picks how long each Night frame can expose. */
+    @Volatile private var shake = 0.05f
+    private var shakeX = 0f
+    private var shakeY = 0f
+
+    private val gyroListener = object : android.hardware.SensorEventListener {
+        override fun onSensorChanged(e: android.hardware.SensorEvent) {
+            val wx = e.values[0]; val wy = e.values[1]; val wz = e.values[2]
+            val m = kotlin.math.sqrt(wx * wx + wy * wy + wz * wz)
+            shake = 0.95f * shake + 0.05f * m
+            shakeX = 0.85f * shakeX + 0.15f * (-wy * 8f)
+            shakeY = 0.85f * shakeY + 0.15f * (-wx * 8f)
+            nightGuide.setShake(shakeX, shakeY)
         }
         override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
     }

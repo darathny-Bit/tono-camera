@@ -245,8 +245,8 @@ object NightMerge {
         onProgress(0.84f)
 
         // Colour noise: wide blur of the colour difference channels (the eye barely sees colour detail).
-        boxBlur(cb, w, h, 6)
-        boxBlur(cr, w, h, 6)
+        boxBlur(cb, w, h, 8)
+        boxBlur(cr, w, h, 8)
 
         // Brightness noise: edge-preserving guided filter; stronger in the dark where noise shows most.
         guided(yP, s1, s2, w, h, 3) { m -> val k = 2.2f * sigma * (1.6f - m / 255f); k * k }
@@ -254,6 +254,15 @@ object NightMerge {
             val dark = 1f - (yP[i] / 255f).coerceIn(0f, 1f)
             val k = 0.65f + 0.35f * dark
             yP[i] += (s1[i] - yP[i]) * k
+        }
+        // Phone JPEGs carry blotchy, low-frequency noise (what's left after the phone's own clean-up),
+        // which a small filter can't see. A wide guided pass flattens it on smooth surfaces (walls,
+        // carpet, sky) and leaves edges alone; strongest in the shadows.
+        val r2 = (maxOf(w, h) / 300).coerceIn(6, 16)
+        guided(yP, s1, s2, w, h, r2) { m -> val k = 3.5f * sigma * (1.8f - m / 255f); k * k }
+        for (i in 0 until n) {
+            val dark = 1f - (yP[i] / 255f).coerceIn(0f, 1f)
+            yP[i] += (s1[i] - yP[i]) * (0.35f + 0.5f * dark)
         }
         onProgress(0.9f)
 

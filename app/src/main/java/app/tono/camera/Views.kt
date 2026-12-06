@@ -203,3 +203,66 @@ class LevelIndicator @JvmOverloads constructor(
 
     private companion object { const val LEVEL_DEG = 1.0f }
 }
+
+/**
+ * Night capture guide: a ring in the middle of the viewfinder with the seconds left, a level line
+ * through it that turns gold when straight, and a dot that drifts with hand shake (keep it centred).
+ */
+class NightGuide @JvmOverloads constructor(
+    context: Context, attrs: AttributeSet? = null,
+) : View(context, attrs) {
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(2f) }
+    private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(3f); strokeCap = Paint.Cap.ROUND }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = dp(1.6f); strokeCap = Paint.Cap.ROUND }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER; color = Color.WHITE; textSize = dp(40f)
+        setShadowLayer(dp(6f), 0f, 0f, 0x99000000.toInt())
+    }
+    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER; color = Color.WHITE; textSize = dp(15f)
+        setShadowLayer(dp(6f), 0f, 0f, 0x99000000.toInt())
+    }
+    private val box = RectF()
+
+    var secondsLeft: Int? = null; set(v) { field = v; invalidate() }
+    var progress = 0f; set(v) { field = v; invalidate() }
+    var label = ""; set(v) { field = v; invalidate() }
+    /** Level: tilt off horizontal in degrees (null = no horizon), and the 0/90 base. */
+    private var tilt: Float? = null
+    private var base = 0f
+    /** Shake dot offset, -1..1 of the ring radius. */
+    private var sx = 0f
+    private var sy = 0f
+
+    fun setTilt(deg: Float?, b: Float) { tilt = deg; base = b; if (visibility == VISIBLE) invalidate() }
+    fun setShake(x: Float, y: Float) { sx = x.coerceIn(-1f, 1f); sy = y.coerceIn(-1f, 1f); if (visibility == VISIBLE) invalidate() }
+
+    override fun onDraw(canvas: Canvas) {
+        val cx = width / 2f; val cy = height / 2f
+        val r = dp(56f)
+        ring.color = 0x99FFFFFF.toInt()
+        canvas.drawCircle(cx, cy, r, ring)
+        if (progress > 0f) {
+            arc.color = context.getColor(R.color.accent)
+            box.set(cx - r, cy - r, cx + r, cy + r)
+            canvas.drawArc(box, -90f, 360f * progress.coerceIn(0f, 1f), false, arc)
+        }
+        // Level line through the ring.
+        tilt?.let { t ->
+            val level = abs(t) < 1f
+            line.color = if (level) context.getColor(R.color.accent) else 0xCCFFFFFF.toInt()
+            canvas.save()
+            canvas.rotate(base + if (level) 0f else t, cx, cy)
+            canvas.drawLine(cx - r * 1.9f, cy, cx - r * 1.15f, cy, line)
+            canvas.drawLine(cx + r * 1.15f, cy, cx + r * 1.9f, cy, line)
+            canvas.restore()
+        }
+        // Steadiness dot: centred = steady.
+        val steady = sx * sx + sy * sy < 0.04f
+        dot.color = if (steady) context.getColor(R.color.accent) else Color.WHITE
+        canvas.drawCircle(cx + sx * r * 0.8f, cy + sy * r * 0.8f, dp(5f), dot)
+        secondsLeft?.let { canvas.drawText(it.toString(), cx, cy - r * 0.25f, big) }
+        if (label.isNotEmpty()) canvas.drawText(label, cx, cy + r + dp(26f), small)
+    }
+}

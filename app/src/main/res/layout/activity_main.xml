@@ -163,6 +163,16 @@
         app:layout_constraintStart_toStartOf="@id/preview"
         app:layout_constraintTop_toTopOf="@id/preview" />
 
+    <app.tono.camera.NightGuide
+        android:id="@+id/nightGuide"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="@id/preview"
+        app:layout_constraintEnd_toEndOf="@id/preview"
+        app:layout_constraintStart_toStartOf="@id/preview"
+        app:layout_constraintTop_toTopOf="@id/preview" />
+
     <app.tono.camera.FocusRing
         android:id="@+id/focusRing"
         android:layout_width="0dp"
