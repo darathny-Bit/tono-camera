@@ -1,6 +1,7 @@
 package qa.perf
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -56,5 +57,42 @@ class ColourStepOnPhoneTest {
             if (step > Budgets.COLOUR_STEP_12MP) slow += "%s adds %.0f ms".format(look.label, step)
         }
         assertTrue("Colour step too slow: " + slow.joinToString(), slow.isEmpty())
+    }
+
+    /**
+     * Proves the look really changes the saved photo on the phone (not just in unit tests):
+     * develop the same frame with Natural and each look, then compare the saved files.
+     */
+    @Test fun looksVisiblyChangeTheSavedPhoto() = runBlocking {
+        val jpeg = testJpeg(1600, 1200)
+        fun developed(look: Look): IntArray {
+            val (uri, thumb) = PhotoDeveloper.developAndSave(context, jpeg, 0, false, look)
+            thumb.recycle()
+            val bmp = context.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it) }
+            context.contentResolver.delete(uri, null, null)
+            val px = IntArray(bmp.width * bmp.height); bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height); bmp.recycle()
+            return px
+        }
+        fun luma(c: Int) = 0.2126 * ((c shr 16) and 0xFF) + 0.7152 * ((c shr 8) and 0xFF) + 0.0722 * (c and 0xFF)
+        val natural = developed(Look.NATURAL)
+        val problems = mutableListOf<String>()
+        for (look in Look.ALL.filter { !it.identity }) {
+            val out = developed(look)
+            var diff = 0.0
+            for (i in natural.indices step 7) {
+                val a = natural[i]; val b = out[i]
+                diff += (kotlin.math.abs(((a shr 16) and 0xFF) - ((b shr 16) and 0xFF)) +
+                    kotlin.math.abs(((a shr 8) and 0xFF) - ((b shr 8) and 0xFF)) + kotlin.math.abs((a and 0xFF) - (b and 0xFF))) / 3.0
+            }
+            diff /= (natural.size + 6) / 7
+            report("${look.label} change vs Natural on the phone", diff, "levels of 255", 6.0, lowerIsBetter = false)
+            if (diff < 6.0) problems += "%s changes the saved photo by only %.1f/255 on average".format(look.label, diff)
+            if (look.mono) continue
+            val darkN = natural.map(::luma).sorted().take(natural.size / 10).average()
+            val darkL = out.map(::luma).sorted().take(out.size / 10).average()
+            report("${look.label} darkest 10% vs Natural", darkL - darkN, "levels", 0.0)
+            if (darkL > darkN) problems += "%s lifts the shadows (%.1f levels brighter) instead of deepening them".format(look.label, darkL - darkN)
+        }
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }
 }

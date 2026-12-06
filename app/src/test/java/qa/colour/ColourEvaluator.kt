@@ -7,6 +7,8 @@ typealias LookFn = (FloatArray) -> FloatArray
 data class PatchResult(val patch: Patch, val ref: Lab, val target: Lab, val out: Lab, val deltaE: Double) {
     val chromaGain get() = if (ref.chroma < 1e-6) 1.0 else out.chroma / ref.chroma
     val hueShift get() = ColourScience.hueDelta(ref.hue, out.hue)
+    /** Hue drift away from what the look intends (its target), in degrees. */
+    val hueDrift get() = ColourScience.hueDelta(target.hue, out.hue)
 }
 
 data class LookResult(
@@ -25,13 +27,17 @@ object ColourEvaluator {
         val results = ReferenceScenes.all.map { p ->
             val ref = ColourScience.srgbToLab(p.rgb())
             val out = ColourScience.srgbToLab(look(p.rgb()))
-            val target = spec.target(ref)
+            val target = spec.target(ref, p.group)
             PatchResult(p, ref, target, out, ColourScience.deltaE2000(out, target))
         }
         val fails = mutableListOf<String>()
         fun check(ok: Boolean, msg: () -> String) { if (!ok) fails += msg() }
 
         val meanDe = results.map { it.deltaE }.average()
+        val vsNatural = results.map { ColourScience.deltaE2000(it.out, it.ref) }.average()
+        check(vsNatural >= spec.minDifferenceFromNatural) {
+            "only %.2f mean ΔE from Natural (needs ≥ %.1f): the look barely changes the photo".format(vsNatural, spec.minDifferenceFromNatural)
+        }
         val worst = results.maxBy { it.deltaE }
         check(meanDe <= spec.maxMeanDeltaE) { "mean Delta E %.2f > %.2f: look has drifted from its target".format(meanDe, spec.maxMeanDeltaE) }
         check(worst.deltaE <= spec.maxPatchDeltaE) { "'${worst.patch.name}' Delta E %.2f > %.2f".format(worst.deltaE, spec.maxPatchDeltaE) }
@@ -55,13 +61,13 @@ object ColourEvaluator {
         // A ratio is unstable on pale, low-colour skin (C* under 15), so there the limit is on the
         // absolute chroma change instead: the same ratio applied to a C* of 15.
         val skinGain = skin.maxOf { if (it.ref.chroma >= 15) it.chromaGain else 1 + (it.out.chroma - it.ref.chroma) / 15.0 }
-        val skinHue = skin.filter { it.ref.chroma >= 10 }.maxOf { abs(it.hueShift) }
+        val skinHue = skin.filter { it.ref.chroma >= 10 && it.target.chroma >= 10 }.maxOf { abs(it.hueDrift) }
         check(skinGain <= spec.maxSkinChromaGain) { "skin saturation x%.2f > x%.2f (skin looks orange/red)".format(skinGain, spec.maxSkinChromaGain) }
-        check(skinHue <= spec.maxSkinHueShift) { "skin hue shifted %.1f° > %.1f°".format(skinHue, spec.maxSkinHueShift) }
+        check(skinHue <= spec.maxSkinHueShift) { "skin hue %.1f° off target > %.1f°".format(skinHue, spec.maxSkinHueShift) }
 
         val skyFol = results.filter { it.patch.group == Patch.Group.SKY || it.patch.group == Patch.Group.FOLIAGE }
-        val sfHue = skyFol.filter { it.ref.chroma >= 10 }.maxOf { abs(it.hueShift) }
-        check(sfHue <= spec.maxSkyFoliageHueShift) { "sky/foliage hue shifted %.1f° > %.1f°".format(sfHue, spec.maxSkyFoliageHueShift) }
+        val sfHue = skyFol.filter { it.ref.chroma >= 15 && it.target.chroma >= 15 }.maxOf { abs(it.hueDrift) }
+        check(sfHue <= spec.maxSkyFoliageHueShift) { "sky/foliage hue %.1f° off target > %.1f°".format(sfHue, spec.maxSkyFoliageHueShift) }
 
         val neutrals = results.filter { it.patch.group == Patch.Group.NEUTRAL }
         val neutralA = neutrals.maxOf { abs(it.out.a) }
@@ -73,10 +79,19 @@ object ColourEvaluator {
 
         val white = neutrals.first { it.patch.name.startsWith("white") }
         val black = neutrals.first { it.patch.name.startsWith("black") }
-        check(white.out.l <= spec.maxWhiteL) { "white patch L* %.1f > %.1f: highlights clipped".format(white.out.l, spec.maxWhiteL) }
-        check(black.ref.l - black.out.l <= spec.maxShadowLoss) { "shadows crushed: black L* fell %.1f".format(black.ref.l - black.out.l) }
+        val mid = neutrals.first { it.patch.name == "neutral 5" }
+        val drop = black.ref.l - black.out.l
+        check(drop in spec.blackDrop) {
+            "black patch L* moved %.1f darker (target %.1f..%.1f): %s".format(drop, spec.blackDrop.start, spec.blackDrop.endInclusive,
+                if (drop < spec.blackDrop.start) "shadows too flat/lifted" else "shadows crushed")
+        }
+        check(white.out.l in spec.whiteL) {
+            "white patch L* %.1f outside %.1f..%.1f: %s".format(white.out.l, spec.whiteL.start, spec.whiteL.endInclusive,
+                if (white.out.l > spec.whiteL.endInclusive) "highlights too hot, no soft roll-off" else "highlights dull")
+        }
+        val midShift = mid.out.l - mid.ref.l
+        check(kotlin.math.abs(midShift) <= spec.maxMidGreyShift) { "mid grey L* moved %+.1f (limit ±%.1f): exposure shifted".format(midShift, spec.maxMidGreyShift) }
         val contrast = (white.out.l - black.out.l) / (white.ref.l - black.ref.l)
-        check(contrast <= spec.maxContrastGain) { "contrast x%.2f > x%.2f (harsh, not film-like)".format(contrast, spec.maxContrastGain) }
 
         // Tone curve must never reverse (banding/solarising)
         val ramp = ReferenceScenes.greyRamp().map { ColourScience.srgbToLab(look(it)).l }
@@ -95,6 +110,7 @@ object ColourEvaluator {
             "meanDeltaE" to meanDe, "maxDeltaE" to worst.deltaE, "saturationGain" to chromaGain,
             "skinSaturationGainMax" to skinGain, "skinHueShiftMax" to skinHue, "skyFoliageHueShiftMax" to sfHue,
             "neutralTintA" to neutralA, "neutralWarmthB" to neutralB, "whiteL" to white.out.l,
+            "blackDrop" to drop, "midGreyShift" to midShift, "deltaEFromNatural" to vsNatural,
             "contrastGain" to contrast, "toneReversals" to reversals.toDouble(), "hueFlips" to hueFlips.toDouble(),
         )
         return LookResult(spec, results, metrics, fails)

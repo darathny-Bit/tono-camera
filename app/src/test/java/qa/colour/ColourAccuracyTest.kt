@@ -39,6 +39,20 @@ class ColourAccuracyTest {
     @Test fun vividLookIsRicherButNotStockPunchy() = runLook("Vivid")
     @Test fun monoLookIsNeutralWithFilmContrast() = runLook("Mono")
 
+    /** The targets themselves must pass their own checks, or the thresholds contradict each other. */
+    @Test fun targetsPassTheirOwnChecks() {
+        val groups = ReferenceScenes.all.associate { it.rgb().toList() to it.group }
+        val problems = LookSpec.byName.values.filter { !it.monochrome }.flatMap { spec ->
+            val targetLook: LookFn = { rgb ->
+                ColourScience.labToSrgb(spec.target(ColourScience.srgbToLab(rgb), groups[rgb.toList()] ?: Patch.Group.CHROMATIC))
+            }
+            val r = ColourEvaluator.evaluate(spec, targetLook)
+            println("${spec.name} target: " + r.metrics.entries.joinToString { "%s=%.2f".format(it.key, it.value) })
+            r.failures.map { "${spec.name} target: $it" }
+        }
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
     /** Proves the tests would catch oversaturated stock-style processing: it must fail the Classic spec. */
     @Test fun stockStyleProcessingIsRejected() {
         val r = ColourEvaluator.evaluate(LookSpec.CLASSIC, stockLikeLook)
