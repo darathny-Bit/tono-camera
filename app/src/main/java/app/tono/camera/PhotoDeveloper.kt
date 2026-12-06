@@ -35,6 +35,21 @@ object PhotoDeveloper {
     private fun cubeFor(look: ColourLook): FloatArray =
         cubeCache.getOrPut(look.id) { look.floatCube(LUT_SIZE) }
 
+    @Volatile var lastAutoWeights = "not used yet"
+
+    /** The look's cube, or for Auto the scene-adapted blend. */
+    private fun cubeForPhoto(look: ColourLook, bitmap: Bitmap): FloatArray {
+        if (look !is Look || !look.adaptive) return cubeFor(look)
+        return try {
+            val (cube, w) = AdaptiveColour.cubeFor(bitmap) { cubeFor(it) }
+            lastAutoWeights = AdaptiveColour.VARIANTS.indices.joinToString { "${AdaptiveColour.VARIANTS[it].label} ${(w[it] * 100).toInt()}%" }
+            cube
+        } catch (t: Throwable) {
+            lastAutoWeights = "failed (${t.message}); used Classic"
+            cubeFor(Look.CLASSIC)
+        }
+    }
+
     suspend fun developAndSave(
         context: Context,
         jpeg: ByteArray,
@@ -71,7 +86,7 @@ object PhotoDeveloper {
 
         // Optics first, then the colour look: the lens draws the picture, the look develops it.
         if (lens != null) applyLens(context, bitmap, lens)
-        if (!look.identity) applyCube(bitmap, cubeFor(look), LUT_SIZE)
+        if (!look.identity) applyCube(bitmap, cubeForPhoto(look, bitmap), LUT_SIZE)
         if (look is FilmLook) applyTexture(bitmap, look.recipe, 0.0)
 
         val uri = save(context, bitmap)
@@ -109,7 +124,7 @@ object PhotoDeveloper {
             if (rotated !== bitmap) bitmap.recycle()
             bitmap = rotated
         }
-        if (!look.identity) applyCube(bitmap, cubeFor(look), LUT_SIZE)
+        if (!look.identity) applyCube(bitmap, cubeForPhoto(look, bitmap), LUT_SIZE)
         if (look is FilmLook) applyTexture(bitmap, look.recipe, 0.0)
         val uri = save(context, bitmap)
         copyExif(context, exifJpeg, uri, null, if (turnInExif) turn else 0)
