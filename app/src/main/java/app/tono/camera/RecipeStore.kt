@@ -35,6 +35,16 @@ class RecipeStore(context: Context) {
             .apply()
     }
 
+    /** Shoot RAW+JPEG in Film mode and develop the raw with the recipe. */
+    var rawEnabled: Boolean
+        get() = prefs.getBoolean("raw", true)
+        set(v) = prefs.edit().putBoolean("raw", v).apply()
+
+    /** Also save the DNG next to the developed photo. */
+    var keepDng: Boolean
+        get() = prefs.getBoolean("keep_dng", false)
+        set(v) = prefs.edit().putBoolean("keep_dng", v).apply()
+
     fun newId() = "user_" + System.currentTimeMillis().toString(36)
 
     private fun ids() = prefs.getString("ids", "")!!.split(',').filter { it.isNotBlank() }

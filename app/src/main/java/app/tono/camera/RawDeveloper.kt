@@ -1,0 +1,430 @@
+package app.tono.camera
+
+import java.util.stream.IntStream
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/**
+ * Develops a raw (DNG) photo the way a film-recipe camera does: the recipe's white balance is
+ * applied to the real sensor data, and its dynamic range setting decides how far highlights roll
+ * off instead of clipping. Output is display sRGB, ready for the recipe's colour cube ([FilmLook]
+ * with fromRaw = true) and texture ([FilmTexture]).
+ *
+ * Steps: black level and lens shading -> demosaic (Malvar-He-Cutler) -> white balance (auto =
+ * the phone's measured neutral, presets/Kelvin = that light from the camera's colour matrices)
+ * -> camera to sRGB matrix -> chroma noise reduction -> exposure (matched to the phone's JPEG
+ * when given) -> highlight shoulder by DR -> sRGB encoding. Optional distortion correction and
+ * centre crop for zoom. Pure Kotlin.
+ *
+ * Use: construct, [prepare], then [renderRow] for each output row (rows are independent).
+ */
+class RawDeveloper(
+    private val raw: RawImage,
+    private val recipe: FilmRecipe,
+    /** Digital zoom (>= 1): the output is the centre 1/zoom of the frame. */
+    zoom: Double = 1.0,
+    /** Mean log luminance of the phone's own JPEG of the same shot, to match its brightness. */
+    private val targetMeanLog: Double? = null,
+    private val chromaNoiseReduction: Boolean = true,
+) {
+    private val w = raw.width
+    private val h = raw.height
+    val outWidth: Int = (w / zoom.coerceAtLeast(1.0)).roundToInt().coerceIn(2, w)
+    val outHeight: Int = (h / zoom.coerceAtLeast(1.0)).roundToInt().coerceIn(2, h)
+    private val ox = (w - outWidth) / 2
+    private val oy = (h - outHeight) / 2
+
+    /** Linearised sensor data, 0..1 scaled by [LIN] (values above 1 come from lens shading gain). */
+    private lateinit var lin: ShortArray
+
+    /** Camera-space white balance multipliers (smallest = 1) and camera -> linear sRGB matrix. */
+    var wbGains = doubleArrayOf(1.0, 1.0, 1.0); private set
+    var camToSrgb = DoubleArray(9); private set
+    var exposure = 1.0; private set
+    var neutralKelvin = 5500.0; private set
+
+    private val cw = (w + 1) / 2
+    private val ch = (h + 1) / 2
+    private var cr = FloatArray(0)
+    private var cb = FloatArray(0)
+
+    private val shoulderK: Double
+
+    private val redX: Int
+    private val redY: Int
+
+    init {
+        val ri = raw.cfa.indexOf(0)
+        require(ri >= 0 && raw.cfa.indexOf(2) >= 0) { "CFA needs red and blue" }
+        redX = ri and 1; redY = ri shr 1
+        // Highlight shoulder: display-linear values above k roll off toward 1.0. A lower knee keeps
+        // detail in brighter highlights: DR100 is nearly clipped at ~1.6x white, DR400 holds ~3-4x.
+        shoulderK = when (recipe.dynamicRange) {
+            FilmRecipe.DynamicRange.DR100 -> 0.8
+            FilmRecipe.DynamicRange.DR200 -> 0.6
+            FilmRecipe.DynamicRange.DR400 -> 0.4
+        }
+    }
+
+    fun prepare() {
+        linearise()
+        setupColour()
+        if (chromaNoiseReduction) buildChroma()
+        exposure = chooseExposure()
+    }
+
+    // ------------------------------------------------------------------ sensor data
+
+    private fun linearise() {
+        lin = raw.data // in place: the raw values are not needed afterwards
+        val scale = FloatArray(4) { i -> LIN / (raw.white - raw.black[i]).coerceAtLeast(1f) }
+        // Lens shading gain, per Bayer position, sampled on a coarse grid then interpolated.
+        val maps = arrayOfNulls<RawImage.GainMap>(4)
+        for (m in raw.gainMaps) for (i in 0 until 4) if (m.applies(i and 1, i shr 1)) maps[i] = m
+        parallel(h) { y ->
+            val o = y * w
+            for (x in 0 until w) {
+                val p = ((y and 1) shl 1) or (x and 1)
+                var v = ((raw.data[o + x].toInt() and 0xFFFF) - raw.black[p]) * scale[p]
+                val m = maps[p]
+                if (m != null) v *= m.gainAt(x, y, w, h)
+                lin[o + x] = v.coerceIn(0f, 65535f).toInt().toShort()
+            }
+        }
+    }
+
+    private fun at(x: Int, y: Int): Float {
+        val xx = if (x < 0) -x else if (x >= w) 2 * w - 2 - x else x
+        val yy = if (y < 0) -y else if (y >= h) 2 * h - 2 - y else y
+        return (lin[yy * w + xx].toInt() and 0xFFFF) / LIN
+    }
+
+    /** Malvar-He-Cutler demosaic at one site: camera RGB, linear. */
+    private fun demosaic(x: Int, y: Int, out: FloatArray) {
+        val c = at(x, y)
+        val isRedRow = (y and 1) == redY
+        val isRedCol = (x and 1) == redX
+        val n = at(x, y - 1); val s = at(x, y + 1); val wv = at(x - 1, y); val e = at(x + 1, y)
+        val n2 = at(x, y - 2); val s2 = at(x, y + 2); val w2 = at(x - 2, y); val e2 = at(x + 2, y)
+        val nw = at(x - 1, y - 1); val ne = at(x + 1, y - 1); val sw = at(x - 1, y + 1); val se = at(x + 1, y + 1)
+        if (isRedRow == isRedCol) {
+            // Red or blue site.
+            val g = (4 * c + 2 * (n + s + wv + e) - (n2 + s2 + w2 + e2)) / 8
+            val other = (6 * c + 2 * (nw + ne + sw + se) - 1.5f * (n2 + s2 + w2 + e2)) / 8
+            if (isRedRow) { out[0] = c; out[1] = g; out[2] = other } else { out[0] = other; out[1] = g; out[2] = c }
+        } else {
+            // Green site: one colour left/right, the other above/below.
+            val horiz = (5 * c + 4 * (wv + e) - (nw + ne + sw + se) - (w2 + e2) + 0.5f * (n2 + s2)) / 8
+            val vert = (5 * c + 4 * (n + s) - (nw + ne + sw + se) - (n2 + s2) + 0.5f * (w2 + e2)) / 8
+            out[1] = c
+            if (isRedRow) { out[0] = horiz; out[2] = vert } else { out[0] = vert; out[2] = horiz }
+        }
+    }
+
+    // ------------------------------------------------------------------ colour
+
+    private fun setupColour() {
+        val asShot = raw.asShotNeutral?.takeIf { it.size == 3 && it.all { v -> v > 0 } } ?: doubleArrayOf(1.0, 1.0, 1.0)
+        val asShotK = estimateKelvin(asShot)
+        val presetK: Double? = when (recipe.whiteBalance) {
+            FilmRecipe.WhiteBalance.AUTO, FilmRecipe.WhiteBalance.AUTO_WHITE -> null
+            FilmRecipe.WhiteBalance.AUTO_AMBIENCE -> null
+            FilmRecipe.WhiteBalance.KELVIN -> recipe.kelvin.toDouble()
+            else -> recipe.whiteBalance.kelvin?.toDouble()
+        }
+        var neutral = when {
+            presetK != null -> neutralFor(presetK)
+            recipe.whiteBalance == FilmRecipe.WhiteBalance.AUTO_AMBIENCE -> {
+                // Keep a quarter of the light's colour, as ambience priority does.
+                val d = neutralFor(5500.0)
+                DoubleArray(3) { exp(0.75 * ln(asShot[it]) + 0.25 * ln(d[it])) }
+            }
+            else -> asShot
+        }
+        if (recipe.whiteBalance == FilmRecipe.WhiteBalance.UNDERWATER) neutral = doubleArrayOf(neutral[0] / 1.1, neutral[1], neutral[2])
+        neutralKelvin = presetK ?: asShotK
+        val inv = DoubleArray(3) { 1.0 / neutral[it] }
+        val mn = inv.min()
+        wbGains = DoubleArray(3) { inv[it] / mn }
+        camToSrgb = matrixFor(neutral, neutralKelvin)
+    }
+
+    /** Camera values of a grey lit by a light of this colour temperature. */
+    fun neutralFor(kelvin: Double): DoubleArray {
+        val cm = interpolate(raw.colorMatrix1, raw.colorMatrix2, kelvin) ?: return doubleArrayOf(1.0, 1.0, 1.0)
+        val xyz = kelvinToXyz(kelvin)
+        val n = mul(cm, xyz)
+        val mx = n.max().coerceAtLeast(1e-9)
+        return DoubleArray(3) { (n[it] / mx).coerceAtLeast(1e-4) }
+    }
+
+    /** Colour temperature of a camera neutral, by iterating the matrix interpolation. */
+    private fun estimateKelvin(neutral: DoubleArray): Double {
+        if (raw.colorMatrix1 == null) return 5500.0
+        var t = 5000.0
+        repeat(12) {
+            val cm = interpolate(raw.colorMatrix1, raw.colorMatrix2, t) ?: return t
+            val xyz = mul(invert(cm), neutral)
+            val sum = xyz.sum()
+            if (sum <= 0) return t
+            val x = xyz[0] / sum; val y = xyz[1] / sum
+            val nn = (x - 0.3320) / (0.1858 - y)
+            t = (449 * nn * nn * nn + 3525 * nn * nn + 6823.3 * nn + 5520.33).coerceIn(2000.0, 12000.0)
+        }
+        return t
+    }
+
+    private fun illuminantKelvin(code: Int) = when (code) {
+        17 -> 2856.0; 21 -> 6504.0; 23 -> 5003.0; 20 -> 5503.0; 22 -> 7504.0
+        1, 4, 9 -> 5500.0; 2, 12, 13, 14, 15 -> 4150.0; 3 -> 2856.0; 10 -> 6500.0; 11 -> 7500.0
+        else -> 5000.0
+    }
+
+    private fun interpolate(m1: DoubleArray?, m2: DoubleArray?, kelvin: Double): DoubleArray? {
+        if (m1 == null || m1.size < 9) return m2?.takeIf { it.size >= 9 }
+        if (m2 == null || m2.size < 9 || raw.illuminant2 == 0) return m1
+        val t1 = illuminantKelvin(raw.illuminant1); val t2 = illuminantKelvin(raw.illuminant2)
+        if (t1 == t2) return m1
+        // Interpolate in inverse temperature, as the DNG spec does.
+        val f = ((1 / kelvin - 1 / t2) / (1 / t1 - 1 / t2)).coerceIn(0.0, 1.0)
+        return DoubleArray(9) { m1[it] * f + m2[it] * (1 - f) }
+    }
+
+    private fun matrixFor(neutral: DoubleArray, kelvin: Double): DoubleArray {
+        val fm = interpolate(raw.forwardMatrix1, raw.forwardMatrix2, kelvin)
+        val toSrgb: DoubleArray
+        if (fm != null) {
+            // Forward matrix maps white-balanced camera RGB (neutral = 1,1,1) to XYZ D50.
+            toSrgb = mul(XYZ_D50_TO_SRGB, fm)
+        } else {
+            val cm = interpolate(raw.colorMatrix1, raw.colorMatrix2, kelvin)
+                ?: return doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+            val camToXyz = invert(cm)
+            // White-balanced camera c' = c / neutral, so camera c = neutral * c'.
+            val diag = doubleArrayOf(neutral[0], 0.0, 0.0, 0.0, neutral[1], 0.0, 0.0, 0.0, neutral[2])
+            val whiteXyz = mul(camToXyz, neutral)
+            val adapt = bradford(whiteXyz, doubleArrayOf(0.95047, 1.0, 1.08883))
+            toSrgb = mul(XYZ_D65_TO_SRGB, mul(adapt, mul(camToXyz, diag)))
+        }
+        // Normalise so the white-balanced neutral (1,1,1) maps to sRGB white of the same brightness.
+        val white = mul(toSrgb, doubleArrayOf(1.0, 1.0, 1.0))
+        val out = toSrgb.copyOf()
+        for (r in 0 until 3) for (c in 0 until 3) out[r * 3 + c] /= white[r].coerceAtLeast(1e-6)
+        return out
+    }
+
+    /** Camera RGB (linear) -> white balanced, highlight-clipped, linear sRGB. */
+    private fun toSrgb(cam: FloatArray, out: FloatArray) {
+        val r = minOf(cam[0] * wbGains[0], 1.0)
+        val g = minOf(cam[1] * wbGains[1], 1.0)
+        val b = minOf(cam[2] * wbGains[2], 1.0)
+        val m = camToSrgb
+        out[0] = (m[0] * r + m[1] * g + m[2] * b).toFloat()
+        out[1] = (m[3] * r + m[4] * g + m[5] * b).toFloat()
+        out[2] = (m[6] * r + m[7] * g + m[8] * b).toFloat()
+    }
+
+    // ------------------------------------------------------------------ chroma noise reduction
+
+    private fun buildChroma() {
+        cr = FloatArray(cw * ch); cb = FloatArray(cw * ch)
+        parallel(ch) { by ->
+            val cam = FloatArray(3); val rgb = FloatArray(3)
+            for (bx in 0 until cw) {
+                val x = bx * 2; val y = by * 2
+                var r = 0f; var g = 0f; var b = 0f; var ng = 0
+                for (dy in 0..1) for (dx in 0..1) {
+                    val v = at(x + dx, y + dy)
+                    when (raw.colourAt(x + dx, y + dy)) { 0 -> r = v; 1 -> { g += v; ng++ }; else -> b = v }
+                }
+                cam[0] = r; cam[1] = g / maxOf(1, ng); cam[2] = b
+                toSrgb(cam, rgb)
+                val yv = 0.2126f * rgb[0] + 0.7152f * rgb[1] + 0.0722f * rgb[2]
+                cr[by * cw + bx] = rgb[0] - yv
+                cb[by * cw + bx] = rgb[2] - yv
+            }
+        }
+        repeat(2) { boxBlur(cr, cw, ch, 2); boxBlur(cb, cw, ch, 2) }
+    }
+
+    private fun boxBlur(a: FloatArray, bw: Int, bh: Int, r: Int) {
+        val tmp = FloatArray(a.size)
+        parallel(bh) { y ->
+            var s = 0f
+            for (i in -r..r) s += a[y * bw + i.coerceIn(0, bw - 1)]
+            for (x in 0 until bw) {
+                tmp[y * bw + x] = s / (2 * r + 1)
+                s += a[y * bw + (x + r + 1).coerceAtMost(bw - 1)] - a[y * bw + (x - r).coerceAtLeast(0)]
+            }
+        }
+        parallel(bw) { x ->
+            var s = 0f
+            for (i in -r..r) s += tmp[i.coerceIn(0, bh - 1) * bw + x]
+            for (y in 0 until bh) {
+                a[y * bw + x] = s / (2 * r + 1)
+                s += tmp[(y + r + 1).coerceAtMost(bh - 1) * bw + x] - tmp[(y - r).coerceAtLeast(0) * bw + x]
+            }
+        }
+    }
+
+    private fun chromaAt(x: Int, y: Int, out: FloatArray) {
+        val fx = ((x - 0.5f) / 2f).coerceIn(0f, (cw - 1).toFloat())
+        val fy = ((y - 0.5f) / 2f).coerceIn(0f, (ch - 1).toFloat())
+        val x0 = minOf(fx.toInt(), maxOf(0, cw - 2)); val y0 = minOf(fy.toInt(), maxOf(0, ch - 2))
+        val x1 = minOf(x0 + 1, cw - 1); val y1 = minOf(y0 + 1, ch - 1)
+        val dx = fx - x0; val dy = fy - y0
+        fun bl(a: FloatArray) = (a[y0 * cw + x0] * (1 - dx) + a[y0 * cw + x1] * dx) * (1 - dy) +
+            (a[y1 * cw + x0] * (1 - dx) + a[y1 * cw + x1] * dx) * dy
+        out[0] = bl(cr); out[1] = bl(cb)
+    }
+
+    // ------------------------------------------------------------------ tone
+
+    /** Display-linear highlight shoulder: straight up to the knee, then an exponential roll-off to 1.0 (slope 1 at the knee). */
+    fun shoulder(v: Double): Double {
+        if (v <= shoulderK) return v
+        val r = 1 - shoulderK
+        return shoulderK + r * (1 - exp(-(v - shoulderK) / r))
+    }
+
+    private fun chooseExposure(): Double {
+        val base = 2.0.pow(raw.baselineExposure)
+        // Sample scene luminance on a coarse grid.
+        val samples = ArrayList<Double>()
+        val cam = FloatArray(3); val rgb = FloatArray(3)
+        val step = maxOf(4, minOf(outWidth, outHeight) / 96) and 0x7FFFFFFE
+        var y = oy + (outHeight % step) / 2
+        while (y < oy + outHeight) {
+            var x = ox + (outWidth % step) / 2
+            while (x < ox + outWidth) {
+                demosaic(x, y, cam); toSrgb(cam, rgb)
+                samples += (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]).coerceAtLeast(0.0)
+                x += step
+            }
+            y += step
+        }
+        val target = targetMeanLog ?: ln(0.16)
+        fun meanLog(e: Double) = samples.sumOf { ln(shoulder(it * e).coerceAtLeast(0.0) + 1e-3) } / samples.size
+        var lo = ln(base) - 4; var hi = ln(base) + 6
+        repeat(40) {
+            val mid = (lo + hi) / 2
+            if (meanLog(exp(mid)) < target) lo = mid else hi = mid
+        }
+        return exp((lo + hi) / 2)
+    }
+
+    // ------------------------------------------------------------------ output
+
+    /** Renders one output row as display sRGB ARGB. */
+    fun renderRow(row: Int, out: IntArray) {
+        val cam = FloatArray(3); val rgb = FloatArray(3); val chroma = FloatArray(2)
+        val warp = raw.warp?.takeIf { !it.isIdentity }
+        val wcx = (warp?.cx ?: 0.5) * (w - 1); val wcy = (warp?.cy ?: 0.5) * (h - 1)
+        val m = sqrt(maxOf(wcx, w - 1 - wcx).pow(2) + maxOf(wcy, h - 1 - wcy).pow(2))
+        val e = exposure.toFloat()
+        val y = row + oy
+        for (i in 0 until outWidth) {
+            var sx = i + ox; var sy = y
+            if (warp != null) {
+                val dx = (sx - wcx) / m; val dy = (sy - wcy) / m
+                val r2 = dx * dx + dy * dy
+                val f = warp.kr[0] + r2 * (warp.kr[1] + r2 * (warp.kr[2] + r2 * warp.kr[3]))
+                val ddx = f * dx + 2 * warp.kt0 * dx * dy + warp.kt1 * (r2 + 2 * dx * dx)
+                val ddy = f * dy + warp.kt0 * (r2 + 2 * dy * dy) + 2 * warp.kt1 * dx * dy
+                sx = (wcx + ddx * m).roundToInt().coerceIn(0, w - 1)
+                sy = (wcy + ddy * m).roundToInt().coerceIn(0, h - 1)
+            }
+            demosaic(sx, sy, cam)
+            toSrgb(cam, rgb)
+            if (chromaNoiseReduction) {
+                val yv = 0.2126f * rgb[0] + 0.7152f * rgb[1] + 0.0722f * rgb[2]
+                chromaAt(sx, sy, chroma)
+                rgb[0] = yv + chroma[0]
+                rgb[2] = yv + chroma[1]
+                rgb[1] = (yv - 0.2126f * rgb[0] - 0.0722f * rgb[2]) / 0.7152f
+            }
+            out[i] = (0xFF shl 24) or (enc(rgb[0] * e) shl 16) or (enc(rgb[1] * e) shl 8) or enc(rgb[2] * e)
+        }
+    }
+
+    private fun enc(v: Float): Int {
+        val s = shoulder(v.toDouble().coerceAtLeast(0.0))
+        val c = if (s <= 0.0031308) 12.92 * s else 1.055 * s.pow(1 / 2.4) - 0.055
+        return (c * 255 + 0.5).toInt().coerceIn(0, 255)
+    }
+
+    companion object {
+        private const val LIN = 16384f
+
+        /** Mean log of display-linear luminance over the centre of an sRGB ARGB image, for exposure matching. */
+        fun meanLogLuminance(argb: IntArray, width: Int, height: Int): Double {
+            var sum = 0.0; var n = 0
+            val x0 = width / 10; val x1 = width - x0; val y0 = height / 10; val y1 = height - y0
+            val step = maxOf(1, minOf(width, height) / 96)
+            var y = y0
+            while (y < y1) {
+                var x = x0
+                while (x < x1) {
+                    val p = argb[y * width + x]
+                    val yl = 0.2126 * dec((p shr 16) and 0xFF) + 0.7152 * dec((p shr 8) and 0xFF) + 0.0722 * dec(p and 0xFF)
+                    sum += ln(yl + 1e-3); n++
+                    x += step
+                }
+                y += step
+            }
+            return if (n == 0) ln(0.16) else sum / n
+        }
+
+        private fun dec(c: Int): Double { val v = c / 255.0; return if (v <= 0.04045) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4) }
+
+        fun kelvinToXyz(kelvin: Double): DoubleArray {
+            val rgb = FilmLook.kelvinToLinearRgb(kelvin)
+            // Back to XYZ from the linear sRGB the helper returns (Y = 1).
+            return mul(SRGB_TO_XYZ_D65, rgb)
+        }
+
+        private val SRGB_TO_XYZ_D65 = doubleArrayOf(
+            0.4124564, 0.3575761, 0.1804375,
+            0.2126729, 0.7151522, 0.0721750,
+            0.0193339, 0.1191920, 0.9503041,
+        )
+        private val XYZ_D65_TO_SRGB = doubleArrayOf(
+            3.2404542, -1.5371385, -0.4985314,
+            -0.9692660, 1.8760108, 0.0415560,
+            0.0556434, -0.2040259, 1.0572252,
+        )
+        private val XYZ_D50_TO_SRGB = doubleArrayOf(
+            3.1338561, -1.6168667, -0.4906146,
+            -0.9787684, 1.9161415, 0.0334540,
+            0.0719453, -0.2289914, 1.4052427,
+        )
+
+        fun mul(a: DoubleArray, v: DoubleArray): DoubleArray =
+            if (v.size == 3) DoubleArray(3) { r -> a[r * 3] * v[0] + a[r * 3 + 1] * v[1] + a[r * 3 + 2] * v[2] }
+            else DoubleArray(9) { i -> val r = i / 3; val c = i % 3; a[r * 3] * v[c] + a[r * 3 + 1] * v[3 + c] + a[r * 3 + 2] * v[6 + c] }
+
+        fun invert(m: DoubleArray): DoubleArray {
+            val a = m[0]; val b = m[1]; val c = m[2]; val d = m[3]; val e = m[4]; val f = m[5]; val g = m[6]; val h = m[7]; val i = m[8]
+            val det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+            require(kotlin.math.abs(det) > 1e-12) { "singular colour matrix" }
+            return doubleArrayOf(
+                (e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det,
+                (f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det,
+                (d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det,
+            )
+        }
+
+        private val BRADFORD = doubleArrayOf(0.8951, 0.2664, -0.1614, -0.7502, 1.7135, 0.0367, 0.0389, -0.0685, 1.0296)
+
+        fun bradford(src: DoubleArray, dst: DoubleArray): DoubleArray {
+            val s = mul(BRADFORD, src); val d = mul(BRADFORD, dst)
+            val scale = doubleArrayOf(d[0] / s[0], 0.0, 0.0, 0.0, d[1] / s[1], 0.0, 0.0, 0.0, d[2] / s[2])
+            return mul(invert(BRADFORD), mul(scale, BRADFORD))
+        }
+
+        private fun parallel(n: Int, body: (Int) -> Unit) = IntStream.range(0, n).parallel().forEach { body(it) }
+    }
+}
