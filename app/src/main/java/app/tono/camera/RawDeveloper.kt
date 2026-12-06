@@ -30,6 +30,8 @@ class RawDeveloper(
     /** Mean log luminance of the phone's own JPEG of the same shot, to match its brightness. */
     private val targetMeanLog: Double? = null,
     private val chromaNoiseReduction: Boolean = true,
+    /** Edge-directed demosaic (true) or Malvar-He-Cutler (false). */
+    private val directional: Boolean = Tuning.directionalDemosaic,
 ) {
     private val w = raw.width
     private val h = raw.height
@@ -103,7 +105,6 @@ class RawDeveloper(
         return (lin[yy * w + xx].toInt() and 0xFFFF) / LIN
     }
 
-    private val directional = Tuning.directionalDemosaic
 
     /** Demosaic at one site: edge-directed colour-difference method, or Malvar-He-Cutler. */
     private fun demosaic(x: Int, y: Int, out: FloatArray) {

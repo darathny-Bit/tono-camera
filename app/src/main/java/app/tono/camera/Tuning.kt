@@ -22,21 +22,21 @@ data class NightParams(
     // Alignment and ghost rejection
     val tile: Int = 32,
     /** A tile counts fully while its match cost is under this many times the median cost. */
-    val ghostCostRatio: Float = 1.1f,
+    val ghostCostRatio: Float = 1.05f,
     /** Tiles whose weight falls below this are dropped. */
-    val ghostMinWeight: Float = 0.05f,
+    val ghostMinWeight: Float = 0.079f,
     // Denoise
-    val chromaRadius: Int = 7,
+    val chromaRadius: Int = 6,
     val lumaRadius: Int = 3,
     /** Guided-filter eps = (k * sigma * (bias - mean/255))^2 for the fine pass. */
-    val lumaEpsK: Float = 1.68f,
+    val lumaEpsK: Float = 1.39f,
     val lumaEpsBias: Float = 1.6f,
-    val lumaBlendBase: Float = 0.764f,
-    val lumaBlendDark: Float = 0.411f,
+    val lumaBlendBase: Float = 1.0f,
+    val lumaBlendDark: Float = 0.314f,
     /** Wide pass for low-frequency blotches. */
-    val wideEpsK: Float = 1.877f,
+    val wideEpsK: Float = 1.007f,
     val wideEpsBias: Float = 1.8f,
-    val wideBlendBase: Float = 0.188f,
+    val wideBlendBase: Float = 0.101f,
     val wideBlendDark: Float = 0.5f,
     // Tone (HDR and Rich)
     val hdrCompress: Float = 0.55f,
@@ -48,14 +48,18 @@ data class NightParams(
     val richLocalContrast: Float = 0.3f,
     val richChroma: Float = 1.06f,
     /** Small-radius local contrast for Photo and Rich. */
-    val microContrast: Float = 0.25f,
+    val microContrast: Float = 0.40f,
     /** Exposure-fusion local tone mapping strength (0 = off). HDR toggle uses its own stronger map. */
     val fusionPhoto: Float = 0.5f,
     val fusionRich: Float = 0.7f,
     val fusionNight: Float = 0.6f,
+    /** Night only: run the neural denoiser when the merged picture's noise (sigma, 0..255) is at least this. */
+    val neuralSigma: Float = 1.5f,
+    /** Strength of the usual filters after the neural pass (1 = unchanged). */
+    val neuralFilterScale: Float = 0.4f,
     // Sharpen
     val sharpenThresholdSigma: Float = 2.5f,
-    val sharpenAmount: Float = 0.6f,
+    val sharpenAmount: Float = 0.32f,
 )
 
 data class SuperResParams(

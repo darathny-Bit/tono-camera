@@ -173,6 +173,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         bindViews()
         setupQuickPanel()
+        NeuralDenoise.init(this)
 
         val root = findViewById<View>(R.id.root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
@@ -1469,7 +1470,7 @@ class MainActivity : AppCompatActivity() {
                         progress(0.7f)
                         val micro = if (quick) Tuning.night.microContrast else 0f
                         val fusion = when { rich -> Tuning.night.fusionRich; photo -> Tuning.night.fusionPhoto; else -> Tuning.night.fusionNight }
-                        stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro, fusion) { p -> progress(0.7f + 0.3f * p) }
+                        stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro, fusion, neural = !quick) { p -> progress(0.7f + 0.3f * p) }
                         stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)"
                     } catch (t: Throwable) {
                         Log.e(TAG, "RAW merge failed, merging the JPEGs instead", t)
@@ -2058,6 +2059,7 @@ class MainActivity : AppCompatActivity() {
                     "\n\nViewfinder: $lookStatus\nTone curve: $tonemapStatus\nFilm RAW: $rawStatus" +
                     "\nNight/Rich: ${if (rawStackBound) "Tono RAW merge" else if (nightUsesExtension) "phone night mode" else "Tono JPEG merge"}; last: $stackStatus" +
                     "\nProcessing: ${GpuFilters.status}" +
+                    "\nNeural denoise: ${NeuralDenoise.status}" +
                     "\nFull sensor: $maxResReport" +
                     "\nLens depth: ${DepthEstimator.status}\nLast lens photo: ${PhotoDeveloper.lastLensNote}"
             )

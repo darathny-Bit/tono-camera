@@ -63,20 +63,56 @@ object ToneFusion {
         // Gain in linear light, softened and limited, then blurred a little so it is smooth.
         val logGain = FloatArray(sw * sh) {
             val target = dec(out[it].coerceIn(0f, 1f))
-            (strength * ln((target + 1e-4f) / (lin[it] + 1e-4f))).coerceIn(ln(0.6f), ln(3f))
+            var g = strength * ln((target + 1e-4f) / (lin[it] + 1e-4f))
+            if (g < 0f) g *= 0.7f // hold highlights back gently, not dimmed
+            g.coerceIn(ln(0.75f), ln(3f))
         }
-        blur3(logGain, sw, sh); blur3(logGain, sw, sh)
-        // Bilinear up to full size.
+        // Edge-aware: fit the gain as a local linear function of log brightness (guided filter at
+        // small size), then evaluate that fit with the full-size brightness. The gain then follows
+        // real edges (window frames, horizons) instead of bleeding across them as a halo.
+        val guide = FloatArray(sw * sh) { ln(lin[it] + 1e-3f) }
+        val r = 6
+        val mI = guide.copyOf(); box(mI, sw, sh, r)
+        val mP = logGain.copyOf(); box(mP, sw, sh, r)
+        val mIP = FloatArray(sw * sh) { guide[it] * logGain[it] }; box(mIP, sw, sh, r)
+        val mII = FloatArray(sw * sh) { guide[it] * guide[it] }; box(mII, sw, sh, r)
+        val ca = FloatArray(sw * sh); val cbv = FloatArray(sw * sh)
+        for (i in 0 until sw * sh) {
+            val varI = mII[i] - mI[i] * mI[i]
+            val cov = mIP[i] - mI[i] * mP[i]
+            ca[i] = cov / (varI + 0.02f)
+            cbv[i] = mP[i] - ca[i] * mI[i]
+        }
+        box(ca, sw, sh, r); box(cbv, sw, sh, r)
         for (yy in 0 until h) {
             val fy = ((yy + 0.5f) / SCALE - 0.5f).coerceIn(0f, (sh - 1).toFloat())
             val y0 = fy.toInt(); val y1 = minOf(y0 + 1, sh - 1); val dy = fy - y0
             for (xx in 0 until w) {
                 val fx = ((xx + 0.5f) / SCALE - 0.5f).coerceIn(0f, (sw - 1).toFloat())
                 val x0 = fx.toInt(); val x1 = minOf(x0 + 1, sw - 1); val dx = fx - x0
-                val a = logGain[y0 * sw + x0] * (1 - dx) + logGain[y0 * sw + x1] * dx
-                val b = logGain[y1 * sw + x0] * (1 - dx) + logGain[y1 * sw + x1] * dx
-                gainOut[yy * w + xx] = exp(a * (1 - dy) + b * dy)
+                fun bl(a: FloatArray) = (a[y0 * sw + x0] * (1 - dx) + a[y0 * sw + x1] * dx) * (1 - dy) +
+                    (a[y1 * sw + x0] * (1 - dx) + a[y1 * sw + x1] * dx) * dy
+                val iFull = ln(dec(y[yy * w + xx] / 255f) + 1e-3f)
+                val lg = (bl(ca) * iFull + bl(cbv)).coerceIn(ln(0.75f), ln(3f))
+                gainOut[yy * w + xx] = exp(lg)
             }
+        }
+    }
+
+    /** Box mean of radius [r] (separable running sums), in place. */
+    private fun box(a: FloatArray, w: Int, h: Int, r: Int) {
+        val t = FloatArray(maxOf(w, h))
+        for (y in 0 until h) {
+            var s = 0f; val o = y * w
+            for (x in -r..r) s += a[o + x.coerceIn(0, w - 1)]
+            for (x in 0 until w) { t[x] = s / (2 * r + 1); s += a[o + (x + r + 1).coerceAtMost(w - 1)] - a[o + (x - r).coerceAtLeast(0)] }
+            System.arraycopy(t, 0, a, o, w)
+        }
+        for (x in 0 until w) {
+            var s = 0f
+            for (yy in -r..r) s += a[yy.coerceIn(0, h - 1) * w + x]
+            for (yy in 0 until h) { t[yy] = s / (2 * r + 1); s += a[(yy + r + 1).coerceAtMost(h - 1) * w + x] - a[(yy - r).coerceAtLeast(0) * w + x] }
+            for (yy in 0 until h) a[yy * w + x] = t[yy]
         }
     }
 
