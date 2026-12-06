@@ -241,10 +241,11 @@
         android:id="@+id/modeStrip"
         android:layout_width="0dp"
         android:layout_height="48dp"
+        android:layout_marginBottom="8dp"
         android:clipChildren="false"
+        app:layout_constraintBottom_toTopOf="@id/shutter"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/preview">
+        app:layout_constraintStart_toStartOf="parent">
 
         <LinearLayout
             android:id="@+id/modeCarousel"
@@ -271,11 +272,11 @@
         android:id="@+id/shutter"
         android:layout_width="80dp"
         android:layout_height="80dp"
+        android:layout_marginBottom="28dp"
         android:contentDescription="@string/shutter"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/modeStrip" />
+        app:layout_constraintStart_toStartOf="parent" />
 
     <ImageButton
         android:id="@+id/btnSwitch"

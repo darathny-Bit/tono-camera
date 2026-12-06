@@ -303,6 +303,7 @@ class MainActivity : AppCompatActivity() {
             val tv = TextView(this).apply {
                 text = getString(m.label)
                 textSize = 15f
+                setShadowLayer(6f, 0f, 1f, 0xCC000000.toInt())
                 setPadding(dp(18), 0, dp(18), 0)
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(
@@ -339,6 +340,16 @@ class MainActivity : AppCompatActivity() {
         val lp = previewView.layoutParams as ConstraintLayout.LayoutParams
         lp.dimensionRatio = if (m == Mode.VIDEO) "9:16" else "3:4"
         previewView.layoutParams = lp
+        // The tall video frame runs under the controls, like the stock app; keep zoom above them.
+        val zp = zoomChips.layoutParams as ConstraintLayout.LayoutParams
+        if (m == Mode.VIDEO) {
+            zp.bottomToBottom = ConstraintLayout.LayoutParams.UNSET
+            zp.bottomToTop = R.id.modeStrip
+        } else {
+            zp.bottomToTop = ConstraintLayout.LayoutParams.UNSET
+            zp.bottomToBottom = R.id.preview
+        }
+        zoomChips.layoutParams = zp
         bindCamera()
     }
 
