@@ -15,6 +15,8 @@ data class NightParams(
     val minFrames: Int = 6,
     val maxFrames: Int = 15,
     val richFrames: Int = 4,
+    /** Frames in a standard Photo shot (RAW merge). */
+    val photoFrames: Int = 3,
     // Alignment and ghost rejection
     val tile: Int = 32,
     /** A tile counts fully while its match cost is under this many times the median cost. */
@@ -43,6 +45,8 @@ data class NightParams(
     val hdrBaseEps: Float = 0.04f,
     val richLocalContrast: Float = 0.3f,
     val richChroma: Float = 1.06f,
+    /** Small-radius local contrast for Photo and Rich. */
+    val microContrast: Float = 0.25f,
     // Sharpen
     val sharpenThresholdSigma: Float = 2.5f,
     val sharpenAmount: Float = 0.6f,
