@@ -20,21 +20,21 @@ data class NightParams(
     // Alignment and ghost rejection
     val tile: Int = 32,
     /** A tile counts fully while its match cost is under this many times the median cost. */
-    val ghostCostRatio: Float = 1.6f,
+    val ghostCostRatio: Float = 1.1f,
     /** Tiles whose weight falls below this are dropped. */
     val ghostMinWeight: Float = 0.05f,
     // Denoise
-    val chromaRadius: Int = 8,
+    val chromaRadius: Int = 7,
     val lumaRadius: Int = 3,
     /** Guided-filter eps = (k * sigma * (bias - mean/255))^2 for the fine pass. */
-    val lumaEpsK: Float = 2.2f,
+    val lumaEpsK: Float = 1.68f,
     val lumaEpsBias: Float = 1.6f,
-    val lumaBlendBase: Float = 0.65f,
-    val lumaBlendDark: Float = 0.35f,
+    val lumaBlendBase: Float = 0.764f,
+    val lumaBlendDark: Float = 0.411f,
     /** Wide pass for low-frequency blotches. */
-    val wideEpsK: Float = 3.5f,
+    val wideEpsK: Float = 1.877f,
     val wideEpsBias: Float = 1.8f,
-    val wideBlendBase: Float = 0.35f,
+    val wideBlendBase: Float = 0.188f,
     val wideBlendDark: Float = 0.5f,
     // Tone (HDR and Rich)
     val hdrCompress: Float = 0.55f,
