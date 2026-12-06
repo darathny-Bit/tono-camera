@@ -44,35 +44,36 @@ data class Look(
         /** Soft, film-like: gentle S-curve, lifted blacks, quiet greens, warm highlights. */
         val CLASSIC = Look(
             id = "classic", label = "Classic",
-            warmth = 0.03, saturation = 0.86, chromaKnee = 0.26,
+            warmth = 0.02, saturation = 0.88, chromaKnee = 0.30,
             bands = listOf(
-                HueBand(29.0, 30.0, 1.06, 3.0, 0.98),   // reds
+                HueBand(29.0, 30.0, 1.12, 3.0, 1.0),    // reds stay rich
                 HueBand(60.0, 25.0, 0.94, 0.0, 1.0),    // skin / orange
                 HueBand(110.0, 30.0, 0.90, -6.0, 1.0),  // yellow
-                HueBand(145.0, 35.0, 0.78, -12.0, 0.97),// greens toward olive
+                HueBand(145.0, 35.0, 0.85, -8.0, 0.98), // greens toward olive
                 HueBand(195.0, 30.0, 0.82, 10.0, 1.0),  // cyan toward blue
                 HueBand(262.0, 30.0, 0.95, -4.0, 0.96), // deeper blues
                 HueBand(330.0, 35.0, 0.88, 0.0, 1.0),   // magenta
             ),
-            contrast = 4.2, pivot = 0.52, black = 0.03, white = 0.975,
-            shadowTint = -0.004 to -0.006, highlightTint = 0.004 to 0.010,
+            // Tone curve works on OKLab lightness; pivot keeps mid grey where it was.
+            contrast = 4.2, pivot = 0.6114, black = 0.14, white = 0.985,
+            shadowTint = -0.004 to -0.006, highlightTint = 0.002 to 0.005,
         )
 
         /** Richer and punchier, but still with natural skin and calm greens. */
         val VIVID = Look(
             id = "vivid", label = "Vivid",
-            warmth = 0.02, saturation = 1.0, chromaKnee = 0.30,
+            warmth = 0.015, saturation = 1.06, chromaKnee = 0.30,
             bands = listOf(
-                HueBand(29.0, 30.0, 1.06, 2.0, 0.98),
+                HueBand(29.0, 30.0, 1.12, 2.0, 1.0),
                 HueBand(60.0, 25.0, 0.97, 0.0, 1.0),
                 HueBand(110.0, 30.0, 0.95, -5.0, 1.0),
                 HueBand(145.0, 35.0, 0.88, -10.0, 0.97),
                 HueBand(195.0, 30.0, 0.92, 8.0, 1.0),
-                HueBand(262.0, 30.0, 1.08, -3.0, 0.92),
+                HueBand(262.0, 30.0, 1.05, -3.0, 0.95),
                 HueBand(330.0, 35.0, 0.95, 0.0, 1.0),
             ),
-            contrast = 6.0, pivot = 0.52, black = 0.015, white = 0.99,
-            shadowTint = -0.006 to -0.010, highlightTint = 0.003 to 0.008,
+            contrast = 6.0, pivot = 0.5791, black = 0.10, white = 0.995,
+            shadowTint = -0.005 to -0.008, highlightTint = 0.002 to 0.004,
         )
 
         /** Black and white with a slight red-filter response and deep contrast. */
@@ -136,17 +137,23 @@ data class Look(
         val a2 = c2 * cos(h2) + shadowTint.first * (1 - l2) + highlightTint.first * l2
         val b2 = c2 * sin(h2) + shadowTint.second * (1 - l2) + highlightTint.second * l2
 
+        // Contrast on lightness only, so the S-curve doesn't push saturation around.
+        val lc = curve(l2.coerceIn(0.0, 1.0))
+        val f = if (l2 > 1e-6) minOf(1.0, lc / l2) else 1.0
+        val a3 = a2 * f
+        val b3 = b2 * f
+
         // Back to linear sRGB.
-        val l1 = (l2 + 0.3963377774 * a2 + 0.2158037573 * b2).pow3()
-        val m1 = (l2 - 0.1055613458 * a2 - 0.0638541728 * b2).pow3()
-        val s1 = (l2 - 0.0894841775 * a2 - 1.2914855480 * b2).pow3()
+        val l1 = (lc + 0.3963377774 * a3 + 0.2158037573 * b3).pow3()
+        val m1 = (lc - 0.1055613458 * a3 - 0.0638541728 * b3).pow3()
+        val s1 = (lc - 0.0894841775 * a3 - 1.2914855480 * b3).pow3()
         r = 4.0767416621 * l1 - 3.3077115913 * m1 + 0.2309699292 * s1
         g = -1.2684380046 * l1 + 2.6097574011 * m1 - 0.3413193965 * s1
         b = -0.0041960863 * l1 - 0.7034186147 * m1 + 1.7076147010 * s1
 
-        out[0] = curve(linearToSrgb(r).coerceIn(0.0, 1.0))
-        out[1] = curve(linearToSrgb(g).coerceIn(0.0, 1.0))
-        out[2] = curve(linearToSrgb(b).coerceIn(0.0, 1.0))
+        out[0] = linearToSrgb(r).coerceIn(0.0, 1.0)
+        out[1] = linearToSrgb(g).coerceIn(0.0, 1.0)
+        out[2] = linearToSrgb(b).coerceIn(0.0, 1.0)
     }
 
     private fun curve(x: Double): Double {
