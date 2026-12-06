@@ -230,11 +230,12 @@ object NightMerge {
         }
         px = null // free the frame buffer before the finishing passes
         val framesUsed = tileWeight.average().toFloat()
-        finishYcc(yP, cb, cr, w, h, framesUsed, hdr, rich, onProgress)
+        finishYcc(yP, cb, cr, w, h, framesUsed, hdr, rich, onProgress, 0f,
+            if (rich) Tuning.night.fusionRich else Tuning.night.fusionNight)
     }
 
     /** Finishing for a merged picture that is already a display-sRGB bitmap (e.g. developed raw). */
-    suspend fun finishBitmap(bmp: Bitmap, framesUsed: Float, hdr: Boolean, rich: Boolean, micro: Float = 0f, onProgress: (Float) -> Unit = {}): Bitmap = withContext(Dispatchers.Default) {
+    suspend fun finishBitmap(bmp: Bitmap, framesUsed: Float, hdr: Boolean, rich: Boolean, micro: Float = 0f, fusion: Float = 0f, onProgress: (Float) -> Unit = {}): Bitmap = withContext(Dispatchers.Default) {
         val w = bmp.width; val h = bmp.height; val n = w * h
         val yP = FloatArray(n); val cb = FloatArray(n); val cr = FloatArray(n)
         val row = IntArray(w)
@@ -248,13 +249,13 @@ object NightMerge {
             }
         }
         bmp.recycle()
-        finishYcc(yP, cb, cr, w, h, framesUsed, hdr, rich, onProgress, micro)
+        finishYcc(yP, cb, cr, w, h, framesUsed, hdr, rich, onProgress, micro, fusion)
     }
 
     /** Denoise, optional HDR / Rich tone, sharpen; Y/Cb/Cr in 0..255 units. Returns the finished bitmap. */
     private suspend fun finishYcc(
         yP: FloatArray, cb: FloatArray, cr: FloatArray, w: Int, h: Int,
-        framesUsed: Float, hdr: Boolean, rich: Boolean, onProgress: (Float) -> Unit, micro: Float = 0f,
+        framesUsed: Float, hdr: Boolean, rich: Boolean, onProgress: (Float) -> Unit, micro: Float = 0f, fusion: Float = 0f,
     ): Bitmap {
         val tp = Tuning.night
         val n = w * h
@@ -296,7 +297,22 @@ object NightMerge {
         }
         onProgress(0.9f)
 
-        if (hdr || rich) {
+        if (fusion > 0f && !hdr) {
+            // Local tone mapping by exposure fusion: skies from a darker take, shadows and faces
+            // from a brighter one, blended so contrast stays natural. Gain applies in linear light.
+            ToneFusion.gainMap(yP, w, h, fusion, s2)
+            for (i in 0 until n) {
+                val old = yP[i].coerceAtLeast(0f)
+                val nv = 255f * ToneFusion.enc((ToneFusion.dec(old / 255f) * s2[i]).coerceIn(0f, 1f))
+                yP[i] = nv
+                val k = if (old > 1f) (nv / old).coerceIn(0.6f, 2.5f) else 1f
+                val ck = 1f + (k - 1f) * 0.8f
+                cb[i] *= ck; cr[i] *= ck
+            }
+            onProgress(0.92f)
+        }
+
+        if (hdr || (rich && fusion <= 0f)) {
             // Local tone map on log brightness: compress the large-scale light (edge-aware base),
             // keep the fine detail. Shadows come up, bright lights stay put.
             for (i in 0 until n) s2[i] = ln(yP[i].coerceAtLeast(0.5f) / 255f)

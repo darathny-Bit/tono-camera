@@ -585,7 +585,9 @@ class MainActivity : AppCompatActivity() {
             Lens.MAIN -> null
         } ?: CameraSelector.Builder().requireLensFacing(lensFacing).build()
         // Night and Rich stack RAW frames when the lens offers RAW; then the phone's own night mode is not used.
-        val photoStackWanted = mode == Mode.PHOTO && resLevel() == 0 && activeLens() == null && look !is FilmLook
+        // Standard shots (12 MP) and super-res (25/50 MP) both start from RAW frames.
+        val photoStackWanted = mode == Mode.PHOTO && activeLens() == null && look !is FilmLook &&
+            !(resLevel() == 2 && maxRes != null)
         val stackRaw = rawStackEnabled && (mode == Mode.NIGHT || (mode == Mode.PHOTO && (richActive() || photoStackWanted))) &&
             rawSupported(provider, baseSelector)
         rawStackBound = stackRaw
@@ -1298,27 +1300,58 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val frames = ArrayList<ByteArray>()
+                val dngs = ArrayList<java.io.File>()
+                val useRaw = rawStackBound && ic.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG
+                val dir = java.io.File(java.io.File(cacheDir, "stack"), "sr_" + System.nanoTime()).apply { mkdirs() }
                 var rotation = 0
                 val count = superFrames()
                 val scale = superScale()
                 for (i in 0 until count) {
-                    val (bytes, rot) = captureJpeg(ic)
-                    if (frames.isEmpty()) rotation = rot
-                    frames.add(bytes)
+                    if (useRaw) {
+                        val dng = java.io.File(dir, "${frames.size}.dng")
+                        val jpg = java.io.File(dir, "${frames.size}.jpg")
+                        captureRawPair(ic, dng, jpg)
+                        frames.add(jpg.readBytes()); jpg.delete()
+                        dngs += dng
+                    } else {
+                        val (bytes, rot) = captureJpeg(ic)
+                        if (frames.isEmpty()) rotation = rot
+                        frames.add(bytes)
+                    }
                     shutter.progress = 0.5f * (i + 1) / count
                 }
                 CaptureTimings.captured(shot)
                 countdown.text = "Processing…"
-                val merged = SuperRes.merge(frames, scale) { p ->
-                    runOnUiThread { shutter.progress = 0.5f + 0.5f * p }
+                val progress: (Float) -> Unit = { p -> runOnUiThread { shutter.progress = 0.5f + 0.5f * p } }
+                var merged: android.graphics.Bitmap? = null
+                if (useRaw) {
+                    try {
+                        val mosaic = RawSuperRes.merge(dngs, scale) { p -> progress(0.6f * p) }
+                        rotation = RawStackDeveloper.turnOf(mosaic)
+                        // At 50 MP the developer's colour clean-up needs too much memory; 8 frames are clean anyway.
+                        val big = mosaic.width.toLong() * mosaic.height > 30_000_000L
+                        val dev = RawStackDeveloper.develop(mosaic, softHighlights = false, chroma = !big)
+                        progress(0.9f)
+                        SuperRes.sharpen(dev, Tuning.superRes.sharpenAmount)
+                        merged = dev
+                        stackStatus = "RAW super-res ${dev.width}x${dev.height} from ${dngs.size} frames"
+                    } catch (t: Throwable) {
+                        Log.e(TAG, "RAW super-res failed, using JPEGs", t)
+                        stackStatus = "RAW super-res failed (${t.javaClass.simpleName}: ${t.message}); used JPEGs"
+                        rotation = 0
+                        System.gc()
+                    } finally {
+                        dir.deleteRecursively()
+                    }
                 }
+                if (merged == null) merged = SuperRes.merge(frames, scale, progress)
                 busy = false
                 shutter.progress = -1f
                 countdown.visibility = View.GONE
                 countdown.textSize = 96f
                 shutterTick()
                 val (uri, thumb) = PhotoDeveloper.developStackedAndSave(
-                    applicationContext, merged, frames[0], rotation, false, chosenLook
+                    applicationContext, merged!!, frames[0], rotation, false, chosenLook
                 )
                 CaptureTimings.saved(shot, uri)
                 lastUri = uri
@@ -1435,7 +1468,8 @@ class MainActivity : AppCompatActivity() {
                         rotation = RawStackDeveloper.turnOf(merged)
                         progress(0.7f)
                         val micro = if (quick) Tuning.night.microContrast else 0f
-                        stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro) { p -> progress(0.7f + 0.3f * p) }
+                        val fusion = when { rich -> Tuning.night.fusionRich; photo -> Tuning.night.fusionPhoto; else -> Tuning.night.fusionNight }
+                        stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro, fusion) { p -> progress(0.7f + 0.3f * p) }
                         stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)"
                     } catch (t: Throwable) {
                         Log.e(TAG, "RAW merge failed, merging the JPEGs instead", t)
@@ -1940,7 +1974,7 @@ class MainActivity : AppCompatActivity() {
     private fun superResActive(): Boolean =
         mode == Mode.PHOTO && (midRes() || (resLevel() == 2 && maxRes == null)) && maxResCheckedFor != null &&
             activeLens() == null && lens == Lens.MAIN && lensFacing == CameraSelector.LENS_FACING_BACK &&
-            imageCapture?.outputFormat != ImageCapture.OUTPUT_FORMAT_RAW_JPEG
+            look !is FilmLook
 
     private fun checkMaxRes() {
         if (lensFacing != CameraSelector.LENS_FACING_BACK || lens != Lens.MAIN) return

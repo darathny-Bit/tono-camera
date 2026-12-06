@@ -35,10 +35,10 @@ object RawMerge {
         DngReader.read(f.channel.map(FileChannel.MapMode.READ_ONLY, 0, f.length()))
     }
 
-    private class Grey(val v: FloatArray, val w: Int, val h: Int)
+    internal class Grey(val v: FloatArray, val w: Int, val h: Int)
 
     /** Linear grey, black removed, one value per Bayer block. */
-    private fun grey(r: RawImage): Grey {
+    internal fun grey(r: RawImage): Grey {
         val gw = r.width / 2; val gh = r.height / 2
         val out = FloatArray(gw * gh)
         val b = r.black
@@ -53,7 +53,7 @@ object RawMerge {
         return Grey(out, gw, gh)
     }
 
-    private fun shrink4(g: Grey): Grey {
+    internal fun shrink4(g: Grey): Grey {
         val w = g.w / 4; val h = g.h / 4
         val out = FloatArray(w * h)
         for (y in 0 until h) for (x in 0 until w) {
@@ -81,7 +81,7 @@ object RawMerge {
     }
 
     /** Sum of absolute differences of a block of [ref] at (x0, y0) against [img] shifted by (dx, dy). */
-    private fun cost(ref: Grey, img: Grey, x0: Int, y0: Int, bw: Int, bh: Int, dx: Int, dy: Int, step: Int): Float {
+    internal fun cost(ref: Grey, img: Grey, x0: Int, y0: Int, bw: Int, bh: Int, dx: Int, dy: Int, step: Int): Float {
         var s = 0f
         var y = y0
         while (y < y0 + bh) {
@@ -241,12 +241,12 @@ object RawMerge {
 
 /** Develops a merged raw with the phone's own colour calibration (no film recipe). */
 object RawStackDeveloper {
-    suspend fun develop(raw: RawImage, softHighlights: Boolean): android.graphics.Bitmap = withContext(Dispatchers.Default) {
+    suspend fun develop(raw: RawImage, softHighlights: Boolean, chroma: Boolean = true): android.graphics.Bitmap = withContext(Dispatchers.Default) {
         val recipe = FilmRecipe(
             id = "tono-stack", name = "Tono",
             dynamicRange = if (softHighlights) FilmRecipe.DynamicRange.DR400 else FilmRecipe.DynamicRange.DR200,
         )
-        val dev = RawDeveloper(raw, recipe, 1.0, null)
+        val dev = RawDeveloper(raw, recipe, 1.0, null, chroma)
         dev.prepare()
         val bmp = android.graphics.Bitmap.createBitmap(dev.outWidth, dev.outHeight, android.graphics.Bitmap.Config.ARGB_8888)
         coroutineScope {
@@ -269,4 +269,129 @@ object RawStackDeveloper {
 
     /** DNG orientation tag to clockwise degrees. */
     fun turnOf(raw: RawImage) = when (raw.orientation) { 3 -> 180; 6 -> 90; 8 -> 270; else -> 0 }
+}
+
+
+/**
+ * RAW super-resolution for 25 / 50 MP: every raw sample of every frame is placed at its true,
+ * sub-pixel position (hand shake moves each frame a little) on a finer grid, into the matching
+ * colour of a new, larger Bayer mosaic. The mosaic then goes through the normal raw developer.
+ * Our own implementation. Accumulates one value per output pixel, so 50 MP stays within memory.
+ */
+object RawSuperRes {
+    private const val TAG = "TonoRawSR"
+
+    private fun parabola(a: Float, b: Float, c: Float): Float {
+        val d = a - 2 * b + c
+        return if (d <= 0f) 0f else (0.5f * (a - c) / d).coerceIn(-0.5f, 0.5f)
+    }
+
+    /** Whole-frame shift of [img] against [ref] in grey pixels, sub-pixel. */
+    private fun shift(ref: RawMerge.Grey, refSmall: RawMerge.Grey, img: RawMerge.Grey): Pair<Float, Float> {
+        val small = RawMerge.shrink4(img)
+        var best = Float.MAX_VALUE; var cx = 0; var cy = 0
+        val mx = refSmall.w / 6; val my = refSmall.h / 6
+        for (dy in -12..12) for (dx in -12..12) {
+            val c = RawMerge.cost(refSmall, small, mx, my, refSmall.w - 2 * mx, refSmall.h - 2 * my, dx, dy, 2)
+            if (c < best) { best = c; cx = dx; cy = dy }
+        }
+        val x0 = ref.w / 4; val y0 = ref.h / 4; val bw = ref.w / 2; val bh = ref.h / 2
+        fun c(dx: Int, dy: Int) = RawMerge.cost(ref, img, x0, y0, bw, bh, dx, dy, 3)
+        var bx = cx * 4; var by = cy * 4; var bc = Float.MAX_VALUE
+        for (dy in by - 4..by + 4) for (dx in bx - 4..bx + 4) { val v = c(dx, dy); if (v < bc) { bc = v; bx = dx; by = dy } }
+        val fx = parabola(c(bx - 1, by), bc, c(bx + 1, by))
+        val fy = parabola(c(bx, by - 1), bc, c(bx, by + 1))
+        return (bx + fx) to (by + fy)
+    }
+
+    suspend fun merge(files: List<java.io.File>, scale: Float, onProgress: (Float) -> Unit = {}): RawImage = withContext(Dispatchers.Default) {
+        val ref = RawMerge.read(files[0])
+        val w = ref.width; val h = ref.height
+        val ow = ((w * scale).toInt()) and 0x7FFFFFFE; val oh = ((h * scale).toInt()) and 0x7FFFFFFE
+        val rg = RawMerge.grey(ref); val rs = RawMerge.shrink4(rg)
+        val range = (ref.white - ref.black.average().toFloat()).coerceAtLeast(64f)
+        val sum = FloatArray(ow * oh)
+        val wsum = ShortArray(ow * oh) // weight x 512
+        val tp = Tuning.superRes
+        val r = 1.5f // splat radius, output pixels
+        var used = 0
+        for ((fi, f) in files.withIndex()) {
+            val raw = if (fi == 0) ref else try { RawMerge.read(f) } catch (t: Throwable) { Log.w(TAG, "frame $fi unreadable", t); continue }
+            if (raw.width != w || raw.height != h) continue
+            // Shift in sensor pixels (grey pixels are 2x2 blocks).
+            val (gx, gy) = if (fi == 0) 0f to 0f else shift(rg, rs, RawMerge.grey(raw))
+            val dx = 2 * gx; val dy = 2 * gy
+            if (abs(dx) > w * tp.maxShiftFraction * 2 || abs(dy) > h * tp.maxShiftFraction * 2) continue
+            used++
+            coroutineScope {
+                val parts = Runtime.getRuntime().availableProcessors().coerceAtLeast(2) * 2
+                (0 until parts).map { p ->
+                    async {
+                        // This worker owns output rows [oy0, oy1); it reads the input rows that land there.
+                        val oy0 = p * oh / parts; val oy1 = (p + 1) * oh / parts
+                        val iy0 = (((oy0 - 2) + 0.5f) / scale - 0.5f + dy).toInt().coerceIn(0, h - 1)
+                        val iy1 = (((oy1 + 2) + 0.5f) / scale - 0.5f + dy).toInt().coerceIn(0, h - 1)
+                        for (y in iy0..iy1) {
+                            val fy = (y - dy + 0.5f) * scale - 0.5f
+                            val o = y * w
+                            for (x in 0 until w) {
+                                val pc = ((y and 1) shl 1) or (x and 1)
+                                val colour = raw.cfa[pc]
+                                val v = (raw.data[o + x].toInt() and 0xFFFF) - raw.black[pc]
+                                val fx = (x - dx + 0.5f) * scale - 0.5f
+                                val X0 = kotlin.math.floor(fx).toInt() - 1; val Y0 = kotlin.math.floor(fy).toInt() - 1
+                                for (Y in Y0..Y0 + 3) {
+                                    if (Y < oy0 || Y >= oy1) continue
+                                    val wy = 1f - abs(Y - fy) / r
+                                    if (wy <= 0f) continue
+                                    for (X in X0..X0 + 3) {
+                                        if (X < 0 || X >= ow) continue
+                                        if (ref.cfa[((Y and 1) shl 1) or (X and 1)] != colour) continue
+                                        val wx = 1f - abs(X - fx) / r
+                                        if (wx <= 0f) continue
+                                        val wt = wx * wy
+                                        val i = Y * ow + X
+                                        sum[i] += wt * v
+                                        wsum[i] = (wsum[i] + (wt * 512f).toInt()).coerceAtMost(32767).toShort()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+            onProgress(0.9f * (fi + 1) / files.size)
+        }
+        Log.i(TAG, "frames used $used of ${files.size}, output ${ow}x$oh")
+        // Normalise into the weight array's storage; fill rare holes from same-colour neighbours.
+        val k = (60000f / range).coerceIn(1f, 16f)
+        val data = wsum // reuse: becomes the mosaic
+        for (i in 0 until ow * oh) {
+            val wt = wsum[i].toInt()
+            sum[i] = if (wt > 0) sum[i] / (wt / 512f) else -1f
+        }
+        for (Y in 0 until oh) for (X in 0 until ow) {
+            val i = Y * ow + X
+            var v = sum[i]
+            if (v < 0f) {
+                var s = 0f; var c = 0
+                for (yy in Y - 2..Y + 2 step 2) for (xx in X - 2..X + 2 step 2) {
+                    if (yy < 0 || yy >= oh || xx < 0 || xx >= ow) continue
+                    val u = sum[yy * ow + xx]; if (u >= 0f) { s += u; c++ }
+                }
+                v = if (c > 0) s / c else 0f
+            }
+            data[i] = (v * k).coerceIn(0f, 65535f).toInt().toShort()
+        }
+        onProgress(1f)
+        RawImage(
+            width = ow, height = oh, cfa = ref.cfa, data = data,
+            black = FloatArray(4), white = range * k,
+            colorMatrix1 = ref.colorMatrix1, colorMatrix2 = ref.colorMatrix2,
+            forwardMatrix1 = ref.forwardMatrix1, forwardMatrix2 = ref.forwardMatrix2,
+            illuminant1 = ref.illuminant1, illuminant2 = ref.illuminant2,
+            asShotNeutral = ref.asShotNeutral, baselineExposure = ref.baselineExposure,
+            orientation = ref.orientation, gainMaps = ref.gainMaps, warp = ref.warp,
+        )
+    }
 }
