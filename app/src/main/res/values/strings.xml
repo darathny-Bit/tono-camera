@@ -13,9 +13,9 @@
     <string name="locked">AE/AF locked</string>
     <string name="need_camera">Tono needs camera access to take photos.</string>
     <string name="settings">Settings</string>
-    <string name="update_ready">Update ready (build %1$d) · tap to install</string>
+    <string name="update_ready">New build %1$d available · tap to download</string>
     <string name="updates_title">Automatic updates</string>
-    <string name="updates_body">Tono checks your private tono-camera repo for new builds and installs them when you leave the app.\n\nOne-time setup: create a GitHub key (fine-grained token) with access to only tono-camera and \"Contents: Read-only\", then paste it here. It stays on this phone.\n\nThis version: %1$s</string>
+    <string name="updates_body">Tono checks your private tono-camera repo for new builds every few hours and tells you when one is ready.\n\nOne-time setup: create a GitHub key (fine-grained token) with access to only tono-camera and \"Contents: Read-only\", then paste it here. It stays on this phone.\n\nThis version: %1$s</string>
     <string name="updates_hint">Paste GitHub key</string>
     <string name="updates_create_key">Create key</string>
     <string name="updates_save">Save and check</string>

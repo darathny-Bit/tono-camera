@@ -120,7 +120,7 @@ class MainActivity : AppCompatActivity() {
     private var timerSeconds = 0
     private var lastUri: Uri? = null
     private var busy = false
-    private var pendingUpdate: Updater.State.Ready? = null
+    private var pendingUpdate: Updater.State.Available? = null
     private var lookStatus = "not started"
 
     private lateinit var updateBanner: TextView
@@ -861,9 +861,10 @@ class MainActivity : AppCompatActivity() {
     private fun setupUpdates() {
         findViewById<View>(R.id.btnSettings).setOnClickListener { showUpdateDialog() }
         updateBanner.setOnClickListener {
-            val ready = pendingUpdate ?: return@setOnClickListener
-            if (recording != null) return@setOnClickListener
-            installUpdate(ready)
+            val available = pendingUpdate ?: return@setOnClickListener
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(available.release.pageUrl)))
+            } catch (_: Exception) {}
         }
     }
 
@@ -872,46 +873,25 @@ class MainActivity : AppCompatActivity() {
         if (Updater.isDue(this)) checkForUpdate(showResult = false)
     }
 
-    override fun onStop() {
-        super.onStop()
-        // Install while you're away so it never interrupts a shot.
-        val ready = pendingUpdate
-        if (ready != null && recording == null && !isChangingConfigurations &&
-            Updater.canUpdateSilently(this)
-        ) installUpdate(ready)
-    }
-
-    private fun installUpdate(ready: Updater.State.Ready) {
-        val app = applicationContext
-        lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                Updater.install(app, ready.apk)
-            } catch (t: Throwable) {
-                Log.e(TAG, "Install failed", t)
-            }
-        }
-    }
-
     private fun checkForUpdate(showResult: Boolean) {
         lifecycleScope.launch {
-            val state = Updater.checkAndDownload(applicationContext)
-            pendingUpdate = state as? Updater.State.Ready
-            val ready = pendingUpdate
-            if (ready != null) {
-                updateBanner.text = getString(R.string.update_ready, ready.release.number.toInt())
+            val state = Updater.check(applicationContext)
+            pendingUpdate = state as? Updater.State.Available
+            val available = pendingUpdate
+            if (available != null) {
+                updateBanner.text = getString(R.string.update_ready, available.release.number.toInt())
                 updateBanner.visibility = View.VISIBLE
             } else {
                 updateBanner.visibility = View.GONE
             }
             if (showResult) {
                 val msg = when (state) {
-                    is Updater.State.Ready -> getString(R.string.update_ready, state.release.number.toInt())
+                    is Updater.State.Available -> getString(R.string.update_ready, state.release.number.toInt())
                     is Updater.State.UpToDate -> getString(R.string.updates_up_to_date)
                     is Updater.State.NoToken -> getString(R.string.updates_no_key)
                     is Updater.State.Failed -> state.message
-                    else -> null
                 }
-                msg?.let { Toast.makeText(this@MainActivity, it, Toast.LENGTH_LONG).show() }
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
             }
         }
     }

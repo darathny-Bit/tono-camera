@@ -5,7 +5,7 @@ An original Android camera app for Pixel phones with calm, natural, film-like co
 - **Looks:** Natural (no look), Classic (soft and warm), Vivid (richer), Mono (black and white). Applied live in the viewfinder and to saved photos and videos.
 - **Controls:** shutter at the bottom centre, Photo/Video carousel, zoom chips (.5 / 1 / 2) with pinch zoom, tap to focus with a brightness slider, long-press to lock focus and exposure, swipe the viewfinder to change mode, volume keys take a photo, flash, timer and grid.
 - Photos are saved to `DCIM/Tono`.
-- **Automatic updates:** tap the sliders icon top left, paste a fine-grained GitHub token (only tono-camera, Contents: read-only). Tono checks for new release builds every few hours, downloads them, and installs when you leave the app.
+- **Update alerts:** tap the sliders icon top left and paste a fine-grained GitHub token (only tono-camera, Contents: read-only). Tono checks for new builds every few hours and shows a banner. For fully automatic installs use an updater app such as Obtainium pointed at this repo; Tono itself does not hold the install-apps permission, which Play Protect flags.
 
 ## Install
 
