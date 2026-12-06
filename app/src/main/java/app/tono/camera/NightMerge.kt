@@ -277,7 +277,7 @@ object NightMerge {
 
         // Very dark Night shots: our own small neural denoiser first (it knows noise from texture);
         // the filters below then only tidy up, at reduced strength.
-        val neuralRan = neural && sigma >= tp.neuralSigma && NeuralDenoise.denoiseYcc(yP, cb, cr, w, h)
+        val neuralRan = neural && sigma >= tp.neuralSigma && NeuralDenoise.denoiseYcc(yP, cb, cr, w, h, sigma)
         val after = if (neuralRan) tp.neuralFilterScale else 1f
 
         // Colour noise: wide blur of the colour difference channels (the eye barely sees colour detail).

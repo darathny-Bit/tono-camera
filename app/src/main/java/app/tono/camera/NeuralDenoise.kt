@@ -50,17 +50,19 @@ object NeuralDenoise {
     }
 
     /**
-     * Denoises Y/Cb/Cr (0..255 units, Cb = B - Y, Cr = R - Y) in place. Returns false if it didn't run.
+     * Denoises Y/Cb/Cr (0..255 units, Cb = B - Y, Cr = R - Y) in place; sigma is the residual luma noise. Returns false if it didn't run.
      */
     @Synchronized
-    fun denoiseYcc(yP: FloatArray, cb: FloatArray, cr: FloatArray, w: Int, h: Int): Boolean {
+    fun denoiseYcc(yP: FloatArray, cb: FloatArray, cr: FloatArray, w: Int, h: Int, sigma: Float): Boolean {
         val itp = open() ?: return false
         return try {
             val t0 = SystemClock.elapsedRealtime()
-            val inBuf = ByteBuffer.allocateDirect(T * T * 3 * 4).order(ByteOrder.nativeOrder())
+            val inBuf = ByteBuffer.allocateDirect(T * T * 4 * 4).order(ByteOrder.nativeOrder())
             val outBuf = ByteBuffer.allocateDirect(T * T * 3 * 4).order(ByteOrder.nativeOrder())
             val inF = inBuf.asFloatBuffer(); val outF = outBuf.asFloatBuffer()
             val step = T - 2 * OVERLAP
+            // The model is told the noise level (0..255 units / 10) and holds back on clean shots.
+            val sigmaIn = sigma / 10f
             val res = FloatArray(T * T * 3)
             var tiles = 0
             var ty = 0
@@ -76,7 +78,7 @@ object NeuralDenoise {
                             val i = sy * w + (x0 + x).coerceAtMost(w - 1)
                             val yy = yP[i]; val r = yy + cr[i]; val b = yy + cb[i]
                             val g = (yy - 0.299f * r - 0.114f * b) / 0.587f
-                            inF.put(r / 255f); inF.put(g / 255f); inF.put(b / 255f)
+                            inF.put(r / 255f); inF.put(g / 255f); inF.put(b / 255f); inF.put(sigmaIn)
                         }
                     }
                     inBuf.rewind(); outBuf.rewind()
