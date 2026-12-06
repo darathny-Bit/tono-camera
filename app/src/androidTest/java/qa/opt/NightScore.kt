@@ -58,15 +58,9 @@ class NightScore(w: Int = 800, h: Int = 600, frames: Int = 12) {
 
         val mov = NightMerge.merge(moving)
         val msx = mov.width / W; val msy = mov.height / H
-        val x0 = (W * 0.30).toInt(); val x1 = x0 + objSize * 8
-        var solid = 0; var faint = 0
-        for (y in (objY * msy).toInt() until ((objY + objSize) * msy).toInt()) for (x in (x0 * msx).toInt() until (x1 * msx).toInt().coerceAtMost(mov.width)) {
-            val c = mov.getPixel(x, y); val yel = (((c shr 16) and 0xFF) + ((c shr 8) and 0xFF)) / 2 - (c and 0xFF)
-            if (yel > 60) solid++ else if (yel > 15) faint++
-        }
+        val trail = TestScene.Box((W * 0.30).toInt(), objY, (W * 0.30).toInt() + objSize * 8, objY + objSize)
+        val ghost = qa.iq.GhostMeasure.measure(mov, trail, objSize, msx, msy).ratio
         mov.recycle()
-        val area = objSize * objSize * msx * msy
-        val ghost = faint / area + kotlin.math.max(0.0, solid / area - 1.0)
 
         // Each term is about 1 for a good result. Noise and detail pull against each other, which is the trade-off to tune.
         val score = 1.0 * kotlin.math.ln(snrGain) / kotlin.math.ln(3.0) +

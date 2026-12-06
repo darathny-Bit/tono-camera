@@ -38,19 +38,27 @@ object ImageMetrics {
     }
 
     /**
-     * Edge 10-90% rise distance in pixels (of the measured image), averaged over rows across the
-     * slanted edge. Lower is sharper.
+     * Edge 10-90% rise distance in pixels (of the measured image), median over rows across the
+     * slanted edge. Each row is lightly smoothed and its dark/light levels taken from the row ends,
+     * so noise spikes don't count as the edge. Lower is sharper.
      */
     fun edgeRise(bmp: Bitmap, bx: TestScene.Box, sx: Double, sy: Double): Double {
         val (px, w, h) = pixels(bmp, bx, sx, sy, inset = 0.1)
         val rises = mutableListOf<Double>()
-        for (y in 0 until h step 2) {
-            val row = DoubleArray(w) { luma(px[y * w + it]) }
-            val lo = row.minOrNull()!!; val hi = row.maxOrNull()!!
-            if (hi - lo < 60) continue
+        val k = 2
+        for (y in k until h - k step 2) {
+            // Average 5 rows (the edge moves well under a pixel across them) and 3 columns
+            val raw = DoubleArray(w) { x -> (-k..k).sumOf { dy -> luma(px[(y + dy) * w + x]) } / (2 * k + 1) }
+            val row = DoubleArray(w) { x -> (maxOf(0, x - 1)..minOf(w - 1, x + 1)).sumOf { raw[it] } / (minOf(w - 1, x + 1) - maxOf(0, x - 1) + 1) }
+            val lo = row.take(w / 6).average(); val hi = row.takeLast(w / 6).average()
+            if (hi - lo < 40) continue
             val t10 = lo + 0.1 * (hi - lo); val t90 = lo + 0.9 * (hi - lo)
-            val i10 = row.indexOfFirst { it > t10 }; val i90 = row.indexOfFirst { it > t90 }
-            if (i10 >= 0 && i90 > i10) rises += (i90 - i10).toDouble()
+            // Edge position: where the row crosses the midpoint; measure outwards from there
+            val mid = lo + 0.5 * (hi - lo)
+            val c = (1 until w).firstOrNull { row[it - 1] < mid && row[it] >= mid } ?: continue
+            var i10 = c; while (i10 > 0 && row[i10] > t10) i10--
+            var i90 = c; while (i90 < w - 1 && row[i90] < t90) i90++
+            rises += (i90 - i10).toDouble()
         }
         return if (rises.isEmpty()) Double.NaN else rises.sorted()[rises.size / 2]
     }
@@ -72,19 +80,24 @@ object ImageMetrics {
         return sqrt(vals.sumOf { (it - m) * (it - m) } / vals.size)
     }
 
-    /** Usable stops in the gradient: steps from the darkest to the brightest still-distinct level. */
+    /**
+     * Usable stops in the 9-stop gradient: split it into 36 steps (a quarter stop each) and count
+     * the steps that are below clipping and stand out from black by more than 3 noise sigmas.
+     */
     fun gradientStops(bmp: Bitmap, scene: TestScene, sx: Double, sy: Double): Double {
         val bx = scene.gradBox
-        val y = (((bx.y0 + bx.y1) / 2) * sy).toInt()
         val x0 = (bx.x0 * sx).toInt(); val x1 = (bx.x1 * sx).toInt()
-        val row = (x0 until x1).map { luma(bmp.getPixel(it, y)) }
-        val smooth = row.windowed(9, 1) { it.average() }
-        // Stops span about 9 across the box; count the part where the level is above the noise floor and below clip
-        val floor = smooth.take(smooth.size / 20).average() + 3
-        val first = smooth.indexOfFirst { it > floor }
-        val last = smooth.indexOfLast { it < 250 }
-        if (first < 0 || last <= first) return 0.0
-        return 9.0 * (last - first) / smooth.size
+        val y0 = ((bx.y0 + (bx.y1 - bx.y0) * 0.2) * sy).toInt(); val y1 = ((bx.y1 - (bx.y1 - bx.y0) * 0.2) * sy).toInt()
+        val bins = 36
+        val stats = (0 until bins).map { b ->
+            val xa = x0 + (x1 - x0) * b / bins; val xb = x0 + (x1 - x0) * (b + 1) / bins
+            val v = mutableListOf<Double>()
+            for (y in y0 until y1) for (x in xa until xb) v += luma(bmp.getPixel(x, y))
+            val m = v.average(); m to sqrt(v.sumOf { (it - m) * (it - m) } / v.size)
+        }
+        val (black, blackSigma) = stats.first()
+        val usable = stats.count { (m, sd) -> m < 250 && m - black > 3 * maxOf(blackSigma, sd, 0.5) }
+        return 9.0 * usable / bins
     }
 
     /** Mean absolute luma difference (0..255) inside a box: used for ghosting. */

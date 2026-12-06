@@ -95,18 +95,9 @@ class NightQualityTest {
         val merged = NightMerge.merge(frames)
         val sx = merged.width.toDouble() / W; val sy = merged.height.toDouble() / H
         val trail = TestScene.Box((W * 0.30).toInt(), y0, (W * 0.30).toInt() + size * (FRAMES + 2) / 2, y0 + size)
-        // Count object-coloured pixels across the whole trail: one clean copy is about size*size.
-        var objectPx = 0; var faintPx = 0
-        for (y in (trail.y0 * sy).toInt() until (trail.y1 * sy).toInt()) for (x in (trail.x0 * sx).toInt() until (trail.x1 * sx).toInt()) {
-            val c = merged.getPixel(x, y)
-            val r = (c shr 16) and 0xFF; val g = (c shr 8) and 0xFF; val b = c and 0xFF
-            val yellowness = (r + g) / 2 - b
-            if (yellowness > 60) objectPx++ else if (yellowness > 15) faintPx++
-        }
-        val copies = objectPx / (size * size * sx * sy)
-        val ghost = faintPx / (size * size * sx * sy)
-        val ok = report.metric("Moving subject: solid copies in the photo", copies, "copies", 1.3) and
-            report.metric("Moving subject: faint ghost trail", ghost, "object areas", 0.5)
+        val g = GhostMeasure.measure(merged, trail, size, sx, sy)
+        val ok = report.metric("Moving subject: ghost trail beside the subject", g.ratio, "x subject strength", 0.25) and
+            report.check("Moving subject still in the photo", g.subjectStrength > 5, "strength %.1f".format(g.subjectStrength))
         assertTrue("Night ghosting: " + report.failures.joinToString("; "), ok)
     }
 }
