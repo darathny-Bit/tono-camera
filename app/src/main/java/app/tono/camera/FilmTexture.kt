@@ -8,8 +8,12 @@ package app.tono.camera
  * Use: [setLumaRow] for every row (any order, any thread), then [prepare] once, then
  * [processRow] for every row (any order, any thread). Pure Kotlin, so it runs in JVM tests.
  */
-class FilmTexture(recipe: FilmRecipe, val width: Int, val height: Int, private val seed: Int = 1) {
-    private val sharpAmt = recipe.sharpness * (if (recipe.sharpness > 0) 0.35 else 0.2)
+class FilmTexture(
+    recipe: FilmRecipe, val width: Int, val height: Int, private val seed: Int = 1,
+    /** Extra sharpening on top of the recipe's, e.g. for raw photos that the phone has not sharpened. */
+    baseSharpen: Double = 0.0,
+) {
+    private val sharpAmt = recipe.sharpness * (if (recipe.sharpness > 0) 0.35 else 0.2) + baseSharpen
     private val clarityAmt = recipe.clarity * 0.09
     private val grainSigma = when (recipe.grain) {
         FilmRecipe.Grain.OFF -> 0.0

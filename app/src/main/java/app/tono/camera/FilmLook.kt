@@ -15,18 +15,29 @@ import kotlin.math.tanh
  * is baked into the preview/photo cube. Grain, sharpness and clarity depend on neighbouring
  * pixels, so they are applied to saved photos by [FilmTexture].
  */
-class FilmLook(val recipe: FilmRecipe, private val base: FilmBase = recipe.base) : ColourLook {
-    override val id: String = "film:" + recipe.normalised().copy(id = "", name = "", credit = "", builtIn = false).hashCode()
+class FilmLook(
+    val recipe: FilmRecipe,
+    private val base: FilmBase = recipe.base,
+    /**
+     * True when the photo was developed from raw by [RawDeveloper], which already applied the
+     * white balance preset/Kelvin and the dynamic range: only the white balance shift remains here.
+     */
+    val fromRaw: Boolean = false,
+) : ColourLook {
+    override val id: String = "film:" + (if (fromRaw) "raw:" else "") +
+        recipe.normalised().copy(id = "", name = "", credit = "", builtIn = false).hashCode()
     override val label: String get() = recipe.name
     override val identity = false
 
     // White balance as linear-RGB gains, normalised so mid grey keeps its brightness.
-    private val wbGain: DoubleArray = whiteBalanceGains(recipe)
+    private val wbGain: DoubleArray = whiteBalanceGains(
+        if (fromRaw) recipe.copy(whiteBalance = FilmRecipe.WhiteBalance.AUTO) else recipe
+    )
 
     // Tone: base curve on OKLab lightness, then highlight / shadow / dynamic range shaping.
     private val midL = 0.569 // OKLab L of sRGB 119 grey (~18% reflectance)
     private val pivot = (midL + base.midShift).coerceIn(0.3, 0.8)
-    private val hlSteps = recipe.highlight + when (recipe.dynamicRange) {
+    private val hlSteps = recipe.highlight + if (fromRaw) 0.0 else when (recipe.dynamicRange) {
         FilmRecipe.DynamicRange.DR100 -> 0.0
         FilmRecipe.DynamicRange.DR200 -> -0.75
         FilmRecipe.DynamicRange.DR400 -> -1.5
