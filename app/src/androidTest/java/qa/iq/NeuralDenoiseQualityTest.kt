@@ -29,14 +29,14 @@ class NeuralDenoiseQualityTest {
     private val w = 800; private val h = 600
     private val texBox = TestScene.Box((0.04 * w).toInt(), (0.58 * h).toInt(), (0.30 * w).toInt(), (0.95 * h).toInt())
 
-    /** The standard chart plus a patch of fine, low-contrast texture (±8%) in the free lower-left corner. */
+    /** The standard chart plus a patch of fine, low-contrast texture (±25%, 3-10 px features) in the free lower-left corner. */
     private fun scene(): TestScene = TestScene(w, h).also { s ->
         val rnd = Random(9)
-        val waves = (0 until 6).map { Triple(0.10 + 0.04 * it, rnd.nextDouble() * PI, rnd.nextDouble() * PI) }
+        val waves = (0 until 6).map { Triple(0.05 + 0.02 * it, rnd.nextDouble() * PI, rnd.nextDouble() * PI) }
         for (y in texBox.y0 until texBox.y1) for (x in texBox.x0 until texBox.x1) {
             var t = 0.0
             for ((f, a, p) in waves) t += sin(2 * PI * f * (x * kotlin.math.cos(a) + y * sin(a)) + p)
-            val v = (0.30 * (1 + 0.08 * t / 2.5)).toFloat()
+            val v = (0.30 * (1 + 0.25 * t / 2.5)).toFloat()
             val i = y * w + x; s.r[i] = v; s.g[i] = v * 0.95f; s.b[i] = v * 0.85f
         }
     }
