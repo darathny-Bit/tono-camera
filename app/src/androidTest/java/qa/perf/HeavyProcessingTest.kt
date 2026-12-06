@@ -79,6 +79,45 @@ class HeavyProcessingTest {
     @Test fun rawSuperRes25Mp() = rawSr(SuperRes.MID_SCALE, SuperRes.MID_FRAMES, "25mp", 8000.0, 1200.0)
     @Test fun rawSuperRes50Mp() = rawSr(SuperRes.SCALE.toFloat(), SuperRes.FRAMES, "50mp", 15000.0, 1800.0)
 
+    /**
+     * The standard Photo shot's processing, step by step, on three 12.5 MP synthetic DNGs:
+     * RAW merge, develop, finish (denoise, micro-contrast, local tone mapping). Runs on the
+     * emulator too (times there are info only), so slow steps show up in CI.
+     */
+    @Test fun photoPipelineStagesAt12Mp() {
+        val r = QaReport("photo-pipeline-stages")
+        val w = 4080; val h = 3072
+        val dng = TestDng(width = w, height = h)
+        val dir = File(ctx.cacheDir, "photo-stages").apply { deleteRecursively(); mkdirs() }
+        val rnd = kotlin.random.Random(1)
+        val files = (0 until Tuning.night.photoFrames).map { i ->
+            File(dir, "$i.dng").apply {
+                writeBytes(dng.build(0.3) { x, y ->
+                    val v = 0.35 + 0.25 * sin(x * 0.05) * sin(y * 0.04) + 0.02 * (rnd.nextDouble() - 0.5)
+                    doubleArrayOf(v, v * 0.95, v * 0.85)
+                })
+            }
+        }
+        var mergeMs = 0.0; var devMs = 0.0; var finishMs = 0.0
+        val (totalMs, mb) = measure {
+            var t = System.nanoTime()
+            val (merged, eff) = app.tono.camera.RawMerge.merge(files)
+            mergeMs = (System.nanoTime() - t) / 1e6; t = System.nanoTime()
+            val dev = RawStackDeveloper.develop(merged, softHighlights = false)
+            devMs = (System.nanoTime() - t) / 1e6; t = System.nanoTime()
+            val out = NightMerge.finishBitmap(dev, eff, false, false, Tuning.night.microContrast, Tuning.night.fusionPhoto)
+            finishMs = (System.nanoTime() - t) / 1e6
+            if (out !== dev) out.recycle(); dev.recycle()
+        }
+        dir.deleteRecursively()
+        r.info("12.5 MP, ${files.size} frames: merge %.0f ms, develop %.0f ms, finish %.0f ms, total %.0f ms, peak +%.0f MB%s"
+            .format(mergeMs, devMs, finishMs, totalMs, mb, if (onEmulator) " (emulator)" else ""))
+        if (onEmulator) return
+        val ok = r.metric("Photo processing at 12 MP (merge + develop + finish)", totalMs, "ms", 2500.0) and
+            r.metric("Photo processing peak memory", mb, "MB", 700.0)
+        assertTrue(r.failures.joinToString("\n"), ok)
+    }
+
     @Test fun toneFusionAt12Mp() {
         assumeFalse("12 MP timing is measured on the phone only", onEmulator)
         val r = QaReport("tone-fusion-speed")

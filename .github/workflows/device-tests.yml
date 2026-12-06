@@ -45,7 +45,7 @@ jobs:
             adb install -r -g app/build/outputs/apk/release/*.apk
             adb install -r -g app/build/outputs/apk/androidTest/release/*.apk
             adb shell am instrument -w -r -e package qa.ui,qa.iq app.tono.camera.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.txt
-            adb shell am instrument -w -r -e class qa.perf.PhotoBurstTest app.tono.camera.test/androidx.test.runner.AndroidJUnitRunner | tee -a instrument.txt
+            adb shell am instrument -w -r -e class qa.perf.PhotoBurstTest,qa.perf.HeavyProcessingTest#photoPipelineStagesAt12Mp app.tono.camera.test/androidx.test.runner.AndroidJUnitRunner | tee -a instrument.txt
             mkdir -p qa-report && adb pull /sdcard/Android/data/app.tono.camera/files/qa qa-report/ || true
             ! grep -qE "FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed" instrument.txt
       - name: Show report
