@@ -98,7 +98,10 @@ class NeuralDenoiseQualityTest {
             var ok = r.metric("$name: noise (SNR gain vs off)", snrGain, "x", 1.15, higherIsBetter = true)
             ok = r.metric("$name: fine detail vs off", detail, "x", 0.95, higherIsBetter = true) && ok
             ok = r.metric("$name: edge width vs off", edge, "x", 1.10) && ok
-            ok = r.metric("$name: low-contrast texture vs off (waxiness)", texOn / texOff.coerceAtLeast(1e-3), "x", 0.85, higherIsBetter = true) && ok
+            // In the darkest scenes the merge alone already loses the faint texture patch (kept < 0.2),
+            // so the ratio is just noise there: report it, judge it only where texture survives.
+            if (texOff >= 0.2) ok = r.metric("$name: low-contrast texture vs off (waxiness)", texOn / texOff, "x", 0.85, higherIsBetter = true) && ok
+            else r.info("$name: texture patch already lost without the denoiser (%.2f), waxiness not judged".format(texOff))
             ok = r.metric("$name: extra hue error", (hueOn - hueOff) * 100, "%", 2.0) && ok
             on.recycle(); off.recycle()
             ok
