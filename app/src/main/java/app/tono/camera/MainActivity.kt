@@ -1278,30 +1278,34 @@ class MainActivity : AppCompatActivity() {
                     cam!!.cameraControl.setExposureCompensationIndex((priorIndex + plusOne).coerceIn(range.lower, range.upper))
                     delay(500)
                 }
-                var stacker: NightStacker? = null
-                var firstJpeg: ByteArray? = null
+                // Hold still for about three seconds: keep taking frames until the time is up.
+                val frames = ArrayList<ByteArray>()
                 var rotation = 0
-                for (i in 0 until NightStacker.FRAMES) {
+                val start = android.os.SystemClock.elapsedRealtime()
+                while (frames.size < NightMerge.MAX_FRAMES) {
+                    val elapsed = android.os.SystemClock.elapsedRealtime() - start
+                    if (elapsed >= NightMerge.HOLD_MS && frames.size >= NightMerge.MIN_FRAMES) break
                     val (bytes, rot) = captureJpeg(ic)
-                    if (firstJpeg == null) { firstJpeg = bytes; rotation = rot }
-                    val frame = withContext(Dispatchers.Default) { NightStacker.decode(bytes) }
-                    val s = stacker ?: NightStacker(frame.width, frame.height).also { stacker = it }
-                    s.add(frame)
-                    frame.recycle()
-                    countdown.text = getString(R.string.night_hold)
-                    shutter.progress = (i + 1f) / NightStacker.FRAMES
+                    if (frames.isEmpty()) rotation = rot
+                    frames += bytes
+                    val now = android.os.SystemClock.elapsedRealtime() - start
+                    val left = ((NightMerge.HOLD_MS - now + 999) / 1000).coerceAtLeast(0)
+                    countdown.text = if (left > 0) "${getString(R.string.night_hold)}  $left" else getString(R.string.night_hold)
+                    shutter.progress = (now.toFloat() / NightMerge.HOLD_MS).coerceIn(0f, 1f)
                 }
                 CaptureTimings.captured(shot)
                 cam?.cameraControl?.setExposureCompensationIndex(priorIndex)
+                shutterTick()
+                countdown.textSize = 22f
                 countdown.text = "Processing…"
-                val stacked = stacker!!.result()
+                shutter.progress = 0f
+                val stacked = NightMerge.merge(frames) { p -> runOnUiThread { shutter.progress = p } }
                 shutter.progress = -1f
                 countdown.visibility = View.GONE
                 countdown.textSize = 96f
                 busy = false
-                shutterTick()
                 val (uri, thumb) = PhotoDeveloper.developStackedAndSave(
-                    applicationContext, stacked, firstJpeg!!, rotation, mirror, chosenLook
+                    applicationContext, stacked, frames[0], rotation, mirror, chosenLook
                 )
                 CaptureTimings.saved(shot, uri)
                 lastUri = uri
