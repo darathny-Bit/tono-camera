@@ -53,6 +53,10 @@ data class NightParams(
     val fusionPhoto: Float = 0.5f,
     val fusionRich: Float = 0.7f,
     val fusionNight: Float = 0.6f,
+    /** Tone fusion: guided-fit eps (smaller = gain hugs edges more), darkening share and floor. */
+    val fusionEps: Float = 0.006f,
+    val fusionDarken: Float = 0.5f,
+    val fusionFloor: Float = 0.85f,
     /** Night only: run the neural denoiser when the merged picture's noise (sigma, 0..255) is at least this. */
     val neuralSigma: Float = 1.5f,
     /** Strength of the usual filters after the neural pass (1 = unchanged). */
@@ -70,4 +74,7 @@ data class SuperResParams(
     /** Frames shifted more than this fraction of the width/height are left out. */
     val maxShiftFraction: Float = 0.03f,
     val sharpenAmount: Float = 0.6f,
+    /** RAW super-res: Gaussian splat width (output px) and sharpening (RAW has no phone sharpening). */
+    val rawSplatSigma: Float = 0.6f,
+    val rawSharpenAmount: Float = 1.0f,
 )

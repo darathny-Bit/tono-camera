@@ -10,6 +10,7 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.nio.channels.FileChannel
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.sqrt
 
 /**
@@ -316,7 +317,8 @@ object RawSuperRes {
         val sum = FloatArray(ow * oh)
         val wsum = ShortArray(ow * oh) // weight x 512
         val tp = Tuning.superRes
-        val r = 1.5f // splat radius, output pixels
+        val sig = tp.rawSplatSigma
+        val inv2s2 = 1f / (2f * sig * sig)
         var used = 0
         for ((fi, f) in files.withIndex()) {
             val raw = if (fi == 0) ref else try { RawMerge.read(f) } catch (t: Throwable) { Log.w(TAG, "frame $fi unreadable", t); continue }
@@ -345,13 +347,15 @@ object RawSuperRes {
                                 val X0 = kotlin.math.floor(fx).toInt() - 1; val Y0 = kotlin.math.floor(fy).toInt() - 1
                                 for (Y in Y0..Y0 + 3) {
                                     if (Y < oy0 || Y >= oy1) continue
-                                    val wy = 1f - abs(Y - fy) / r
-                                    if (wy <= 0f) continue
+                                    val ddy = Y - fy
+                                    val wy = exp(-ddy * ddy * inv2s2)
+                                    if (wy < 0.01f) continue
                                     for (X in X0..X0 + 3) {
                                         if (X < 0 || X >= ow) continue
                                         if (ref.cfa[((Y and 1) shl 1) or (X and 1)] != colour) continue
-                                        val wx = 1f - abs(X - fx) / r
-                                        if (wx <= 0f) continue
+                                        val ddx = X - fx
+                                        val wx = exp(-ddx * ddx * inv2s2)
+                                        if (wx < 0.01f) continue
                                         val wt = wx * wy
                                         val i = Y * ow + X
                                         sum[i] += wt * v

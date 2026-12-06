@@ -64,8 +64,8 @@ object ToneFusion {
         val logGain = FloatArray(sw * sh) {
             val target = dec(out[it].coerceIn(0f, 1f))
             var g = strength * ln((target + 1e-4f) / (lin[it] + 1e-4f))
-            if (g < 0f) g *= 0.7f // hold highlights back gently, not dimmed
-            g.coerceIn(ln(0.75f), ln(3f))
+            if (g < 0f) g *= Tuning.night.fusionDarken // hold highlights back gently, not dimmed
+            g.coerceIn(ln(Tuning.night.fusionFloor), ln(3f))
         }
         // Edge-aware: fit the gain as a local linear function of log brightness (guided filter at
         // small size), then evaluate that fit with the full-size brightness. The gain then follows
@@ -80,7 +80,7 @@ object ToneFusion {
         for (i in 0 until sw * sh) {
             val varI = mII[i] - mI[i] * mI[i]
             val cov = mIP[i] - mI[i] * mP[i]
-            ca[i] = cov / (varI + 0.02f)
+            ca[i] = cov / (varI + Tuning.night.fusionEps)
             cbv[i] = mP[i] - ca[i] * mI[i]
         }
         box(ca, sw, sh, r); box(cbv, sw, sh, r)
@@ -93,7 +93,7 @@ object ToneFusion {
                 fun bl(a: FloatArray) = (a[y0 * sw + x0] * (1 - dx) + a[y0 * sw + x1] * dx) * (1 - dy) +
                     (a[y1 * sw + x0] * (1 - dx) + a[y1 * sw + x1] * dx) * dy
                 val iFull = ln(dec(y[yy * w + xx] / 255f) + 1e-3f)
-                val lg = (bl(ca) * iFull + bl(cbv)).coerceIn(ln(0.75f), ln(3f))
+                val lg = (bl(ca) * iFull + bl(cbv)).coerceIn(ln(Tuning.night.fusionFloor), ln(3f))
                 gainOut[yy * w + xx] = exp(lg)
             }
         }
