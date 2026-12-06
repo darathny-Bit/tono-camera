@@ -61,12 +61,12 @@ object ColourEvaluator {
         // A ratio is unstable on pale, low-colour skin (C* under 15), so there the limit is on the
         // absolute chroma change instead: the same ratio applied to a C* of 15.
         val skinGain = skin.maxOf { if (it.ref.chroma >= 15) it.chromaGain else 1 + (it.out.chroma - it.ref.chroma) / 15.0 }
-        val skinHue = skin.filter { it.ref.chroma >= 10 && it.target.chroma >= 10 }.maxOf { abs(it.hueDrift) }
+        val skinHue = skin.filter { it.ref.chroma >= 10 && it.target.chroma >= 10 }.maxOfOrNull { abs(it.hueDrift) } ?: 0.0
         check(skinGain <= spec.maxSkinChromaGain) { "skin saturation x%.2f > x%.2f (skin looks orange/red)".format(skinGain, spec.maxSkinChromaGain) }
         check(skinHue <= spec.maxSkinHueShift) { "skin hue %.1f° off target > %.1f°".format(skinHue, spec.maxSkinHueShift) }
 
         val skyFol = results.filter { it.patch.group == Patch.Group.SKY || it.patch.group == Patch.Group.FOLIAGE }
-        val sfHue = skyFol.filter { it.ref.chroma >= 15 && it.target.chroma >= 15 }.maxOf { abs(it.hueDrift) }
+        val sfHue = skyFol.filter { it.ref.chroma >= 15 && it.target.chroma >= 15 }.maxOfOrNull { abs(it.hueDrift) } ?: 0.0
         check(sfHue <= spec.maxSkyFoliageHueShift) { "sky/foliage hue %.1f° off target > %.1f°".format(sfHue, spec.maxSkyFoliageHueShift) }
 
         val neutrals = results.filter { it.patch.group == Patch.Group.NEUTRAL }
