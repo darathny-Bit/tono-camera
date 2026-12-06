@@ -2060,6 +2060,7 @@ class MainActivity : AppCompatActivity() {
                     "\nNight/Rich: ${if (rawStackBound) "Tono RAW merge" else if (nightUsesExtension) "phone night mode" else "Tono JPEG merge"}; last: $stackStatus" +
                     "\nProcessing: ${GpuFilters.status}" +
                     "\nNeural denoise: ${NeuralDenoise.status}" +
+                    "\nAuto colour (last photo): ${PhotoDeveloper.lastAutoWeights}" +
                     "\nFull sensor: $maxResReport" +
                     "\nLens depth: ${DepthEstimator.status}\nLast lens photo: ${PhotoDeveloper.lastLensNote}"
             )

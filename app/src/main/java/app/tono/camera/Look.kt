@@ -37,6 +37,8 @@ data class Look(
     val shadowTint: Pair<Double, Double> = 0.0 to 0.0,
     val highlightTint: Pair<Double, Double> = 0.0 to 0.0,
     val mono: Boolean = false,
+    /** Saved photos get [AdaptiveColour]'s per-scene blend of Classic variants. */
+    val adaptive: Boolean = false,
     /** Extra hue turn for dark greens only (conifers, shade), toward olive. */
     val darkGreenShiftDeg: Double = 0.0,
 ) : ColourLook {
@@ -89,7 +91,10 @@ data class Look(
             contrast = 6.5, pivot = 0.5, black = 0.02, white = 0.985,
         )
 
-        val ALL = listOf(NATURAL, CLASSIC, VIVID, MONO)
+        /** Auto: Classic in the viewfinder; the saved photo is tuned to the scene by our small colour model. */
+        val AUTO = CLASSIC.copy(id = "auto", label = "Auto", adaptive = true)
+
+        val ALL = listOf(NATURAL, CLASSIC, AUTO, VIVID, MONO)
 
         fun byId(id: String?): Look = ALL.firstOrNull { it.id == id } ?: CLASSIC
     }
