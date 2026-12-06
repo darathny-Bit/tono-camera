@@ -585,7 +585,8 @@ class MainActivity : AppCompatActivity() {
             Lens.MAIN -> null
         } ?: CameraSelector.Builder().requireLensFacing(lensFacing).build()
         // Night and Rich stack RAW frames when the lens offers RAW; then the phone's own night mode is not used.
-        val stackRaw = rawStackEnabled && (mode == Mode.NIGHT || (mode == Mode.PHOTO && richActive())) &&
+        val photoStackWanted = mode == Mode.PHOTO && resLevel() == 0 && activeLens() == null && look !is FilmLook
+        val stackRaw = rawStackEnabled && (mode == Mode.NIGHT || (mode == Mode.PHOTO && (richActive() || photoStackWanted))) &&
             rawSupported(provider, baseSelector)
         rawStackBound = stackRaw
         val useNightExt = !stackRaw && mode == Mode.NIGHT && lens == Lens.MAIN && extensionsManager?.let {
@@ -1175,7 +1176,11 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (richActive()) {
-            takeNightStack(ic, rich = true)
+            takeNightStack(ic, rich = true, photo = true)
+            return
+        }
+        if (photoStackActive()) {
+            takeNightStack(ic, photo = true)
             return
         }
         if (maxResActive()) {
@@ -1334,17 +1339,21 @@ class MainActivity : AppCompatActivity() {
      * Night (3 s hold) and Rich (4 quick frames, Photo mode) share one merge. Rich shoots half a stop
      * darker to keep highlight colour, then lifts shadows gently and always uses Leica-style colour.
      */
-    private fun takeNightStack(ic: ImageCapture, rich: Boolean = false) {
+    private fun takeNightStack(ic: ImageCapture, rich: Boolean = false, photo: Boolean = false) {
         busy = true
+        // Quick Photo-mode stacks (plain Photo and Rich) vs Night's 3-second hold.
+        val quick = rich || photo
         val shot = CaptureTimings.shutterPressed()
         val chosenLook = if (rich && look == Look.NATURAL) Look.CLASSIC else look
         val mirror = lensFacing == CameraSelector.LENS_FACING_FRONT
         val cam = camera
         val exposure = cam?.cameraInfo?.exposureState
         val priorIndex = exposure?.exposureCompensationIndex ?: 0
-        val hdr = !rich && nightHdr()
+        val hdr = !quick && nightHdr()
         blink()
-        if (rich) {
+        if (photo) {
+            // No message: a normal shot, just slightly longer.
+        } else if (rich) {
             countdown.textSize = 26f
             countdown.text = getString(R.string.night_hold)
             countdown.visibility = View.VISIBLE
@@ -1354,13 +1363,13 @@ class MainActivity : AppCompatActivity() {
         var manualPlan: String? = null
         lifecycleScope.launch {
             try {
-                if (!rich) {
+                if (!quick) {
                     manualPlan = planNightExposure(hdr)
                     Log.i(TAG, "Night exposure: ${manualPlan ?: "auto (+1 EV)"}")
                     if (manualPlan != null) delay(manualNight!!.first / 1_000_000 * 2 + 300)
                 }
                 // A stop brighter than usual; averaging the frames takes the extra noise back out.
-                if (manualPlan == null && exposure != null && exposure.isExposureCompensationSupported) {
+                if (!photo && manualPlan == null && exposure != null && exposure.isExposureCompensationSupported) {
                     // HDR: a stop darker instead, so highlights keep detail; the merge lifts the shadows.
                     val stop = (1f / exposure.exposureCompensationStep.toFloat()).roundToInt()
                     val range = exposure.exposureCompensationRange
@@ -1372,13 +1381,13 @@ class MainActivity : AppCompatActivity() {
                 val frames = ArrayList<ByteArray>()
                 val dngs = ArrayList<java.io.File>()
                 val useRaw = rawStackBound && ic.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG
-                val dir = java.io.File(cacheDir, "stack").apply { deleteRecursively(); mkdirs() }
+                val dir = java.io.File(java.io.File(cacheDir, "stack"), shot.toString() + "_" + System.nanoTime()).apply { mkdirs() }
                 var rotation = 0
                 val start = android.os.SystemClock.elapsedRealtime()
-                val maxFrames = if (rich) NightMerge.RICH_FRAMES else NightMerge.MAX_FRAMES
+                val maxFrames = when { photo && !rich -> Tuning.night.photoFrames; rich -> NightMerge.RICH_FRAMES; else -> NightMerge.MAX_FRAMES }
                 while (frames.size < maxFrames) {
                     val elapsed = android.os.SystemClock.elapsedRealtime() - start
-                    if (!rich && elapsed >= NightMerge.HOLD_MS && frames.size >= NightMerge.MIN_FRAMES) break
+                    if (!quick && elapsed >= NightMerge.HOLD_MS && frames.size >= NightMerge.MIN_FRAMES) break
                     if (useRaw) {
                         val dng = java.io.File(dir, "${frames.size}.dng")
                         val jpg = java.io.File(dir, "${frames.size}.jpg")
@@ -1393,31 +1402,40 @@ class MainActivity : AppCompatActivity() {
                     }
                     val now = android.os.SystemClock.elapsedRealtime() - start
                     val left = ((NightMerge.HOLD_MS - now + 999) / 1000).coerceAtLeast(0)
-                    if (!rich) {
+                    if (!quick) {
                         nightGuide.secondsLeft = left.toInt().coerceAtLeast(1)
                         nightGuide.progress = (now.toFloat() / NightMerge.HOLD_MS).coerceIn(0f, 1f)
                     }
-                    shutter.progress = if (rich) frames.size.toFloat() / maxFrames
+                    shutter.progress = if (quick) frames.size.toFloat() / maxFrames
                         else (now.toFloat() / NightMerge.HOLD_MS).coerceIn(0f, 1f)
                 }
                 CaptureTimings.captured(shot)
                 endNightGuide()
                 cam?.cameraControl?.setExposureCompensationIndex(priorIndex)
                 shutterTick()
-                countdown.textSize = 22f
-                countdown.text = "Processing…"
-                countdown.visibility = View.VISIBLE
-                shutter.progress = 0f
-                val progress: (Float) -> Unit = { p -> runOnUiThread { shutter.progress = p } }
+                if (photo) {
+                    // Ready for the next shot straight away; merges run one at a time in the background.
+                    shutter.progress = -1f
+                    busy = false
+                } else {
+                    countdown.textSize = 22f
+                    countdown.text = "Processing…"
+                    countdown.visibility = View.VISIBLE
+                    shutter.progress = 0f
+                }
+                val progress: (Float) -> Unit = { p -> if (!photo) runOnUiThread { shutter.progress = p } }
+                stackLock.lock()
                 var stacked: android.graphics.Bitmap? = null
+                try {
                 if (useRaw) {
                     try {
                         val (merged, eff) = RawMerge.merge(dngs) { p -> progress(0.55f * p) }
                         dngs.forEach { it.delete() }
-                        val developed = RawStackDeveloper.develop(merged, softHighlights = !rich)
+                        val developed = RawStackDeveloper.develop(merged, softHighlights = !quick)
                         rotation = RawStackDeveloper.turnOf(merged)
                         progress(0.7f)
-                        stacked = NightMerge.finishBitmap(developed, eff, hdr, rich) { p -> progress(0.7f + 0.3f * p) }
+                        val micro = if (quick) Tuning.night.microContrast else 0f
+                        stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro) { p -> progress(0.7f + 0.3f * p) }
                         stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)"
                     } catch (t: Throwable) {
                         Log.e(TAG, "RAW merge failed, merging the JPEGs instead", t)
@@ -1431,10 +1449,15 @@ class MainActivity : AppCompatActivity() {
                     stacked = NightMerge.merge(frames, hdr, rich, progress)
                     if (!useRaw) stackStatus = "JPEG merge of ${frames.size} frames"
                 }
-                shutter.progress = -1f
-                countdown.visibility = View.GONE
-                countdown.textSize = 96f
-                busy = false
+                } finally {
+                    stackLock.unlock()
+                }
+                if (!photo) {
+                    shutter.progress = -1f
+                    countdown.visibility = View.GONE
+                    countdown.textSize = 96f
+                    busy = false
+                }
                 val (uri, thumb) = PhotoDeveloper.developStackedAndSave(
                     applicationContext, stacked!!, frames[0], rotation, mirror, chosenLook
                 )
@@ -1449,7 +1472,7 @@ class MainActivity : AppCompatActivity() {
                 countdown.visibility = View.GONE
                 countdown.textSize = 96f
                 busy = false
-                Toast.makeText(this@MainActivity, if (rich) "Rich photo failed" else "Night photo failed", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, if (rich) "Rich photo failed" else if (photo) "Photo failed" else "Night photo failed", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1859,6 +1882,10 @@ class MainActivity : AppCompatActivity() {
     private fun nightHdr() = prefs.getBoolean("nightHdr", false)
 
     private fun richOn() = prefs.getBoolean("rich", false)
+    /** Every standard Photo shot is a short RAW merge (at the standard size; 25/50 MP use SuperRes). */
+    private fun photoStackActive() = mode == Mode.PHOTO && rawStackBound && resLevel() == 0 &&
+        activeLens() == null && look !is FilmLook && flashMode != ImageCapture.FLASH_MODE_ON
+    private val stackLock = kotlinx.coroutines.sync.Mutex()
     private fun richActive() = mode == Mode.PHOTO && richOn() && activeLens() == null && look !is FilmLook
 
     private fun updateHdrButton() {

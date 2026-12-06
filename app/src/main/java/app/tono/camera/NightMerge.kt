@@ -234,7 +234,7 @@ object NightMerge {
     }
 
     /** Finishing for a merged picture that is already a display-sRGB bitmap (e.g. developed raw). */
-    suspend fun finishBitmap(bmp: Bitmap, framesUsed: Float, hdr: Boolean, rich: Boolean, onProgress: (Float) -> Unit = {}): Bitmap = withContext(Dispatchers.Default) {
+    suspend fun finishBitmap(bmp: Bitmap, framesUsed: Float, hdr: Boolean, rich: Boolean, micro: Float = 0f, onProgress: (Float) -> Unit = {}): Bitmap = withContext(Dispatchers.Default) {
         val w = bmp.width; val h = bmp.height; val n = w * h
         val yP = FloatArray(n); val cb = FloatArray(n); val cr = FloatArray(n)
         val row = IntArray(w)
@@ -248,13 +248,13 @@ object NightMerge {
             }
         }
         bmp.recycle()
-        finishYcc(yP, cb, cr, w, h, framesUsed, hdr, rich, onProgress)
+        finishYcc(yP, cb, cr, w, h, framesUsed, hdr, rich, onProgress, micro)
     }
 
     /** Denoise, optional HDR / Rich tone, sharpen; Y/Cb/Cr in 0..255 units. Returns the finished bitmap. */
     private suspend fun finishYcc(
         yP: FloatArray, cb: FloatArray, cr: FloatArray, w: Int, h: Int,
-        framesUsed: Float, hdr: Boolean, rich: Boolean, onProgress: (Float) -> Unit,
+        framesUsed: Float, hdr: Boolean, rich: Boolean, onProgress: (Float) -> Unit, micro: Float = 0f,
     ): Bitmap {
         val tp = Tuning.night
         val n = w * h
@@ -330,6 +330,17 @@ object NightMerge {
                 val mid = (4f * y * (1f - y)).coerceIn(0f, 1f)
                 yP[i] += tp.richLocalContrast * mid * (yP[i] - s1[i])
                 cb[i] *= tp.richChroma; cr[i] *= tp.richChroma
+            }
+        }
+
+        if (micro > 0f) {
+            // Micro-contrast: small-radius local contrast on the mid-tones (texture, not edges).
+            System.arraycopy(yP, 0, s1, 0, n)
+            boxBlur(s1, w, h, (maxOf(w, h) / 400).coerceIn(4, 12))
+            for (i in 0 until n) {
+                val y = yP[i] / 255f
+                val mid = (4f * y * (1f - y)).coerceIn(0f, 1f)
+                yP[i] += micro * mid * (yP[i] - s1[i])
             }
         }
 
