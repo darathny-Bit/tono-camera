@@ -13,7 +13,7 @@
         android:layout_height="56dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
+        android:paddingHorizontal="6dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
@@ -60,7 +60,7 @@
 
         <TextView
             android:id="@+id/btnWb"
-            android:layout_width="46dp"
+            android:layout_width="42dp"
             android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/white_balance"
@@ -71,7 +71,7 @@
 
         <TextView
             android:id="@+id/btnRes"
-            android:layout_width="46dp"
+            android:layout_width="42dp"
             android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/resolution"
@@ -82,7 +82,7 @@
 
         <TextView
             android:id="@+id/btnHdr"
-            android:layout_width="46dp"
+            android:layout_width="42dp"
             android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="HDR"
@@ -95,7 +95,7 @@
 
         <TextView
             android:id="@+id/btnRich"
-            android:layout_width="46dp"
+            android:layout_width="42dp"
             android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Rich"
@@ -106,23 +106,28 @@
             android:textStyle="bold"
             android:visibility="gone" />
 
-        <Space
+        <!-- The look chip takes whatever room is left and shortens its label rather than spilling off-screen. -->
+        <FrameLayout
             android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
+            android:layout_height="48dp"
+            android:layout_weight="1">
 
-        <TextView
-            android:id="@+id/btnLook"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:background="@drawable/bg_chip"
-            android:contentDescription="@string/look"
-            android:drawablePadding="6dp"
-            android:gravity="center"
-            android:paddingHorizontal="14dp"
-            android:textColor="@color/fg"
-            android:textSize="14sp"
-            app:drawableStartCompat="@drawable/ic_palette" />
+            <TextView
+                android:id="@+id/btnLook"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_gravity="end|center_vertical"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:background="@drawable/bg_chip"
+                android:contentDescription="@string/look"
+                android:drawablePadding="6dp"
+                android:gravity="center"
+                android:paddingHorizontal="14dp"
+                android:textColor="@color/fg"
+                android:textSize="14sp"
+                app:drawableStartCompat="@drawable/ic_palette" />
+        </FrameLayout>
     </LinearLayout>
 
     <!-- Viewfinder -->
