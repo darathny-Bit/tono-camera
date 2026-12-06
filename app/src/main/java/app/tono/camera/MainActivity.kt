@@ -2033,7 +2033,6 @@ class MainActivity : AppCompatActivity() {
                 val msg = when (state) {
                     is Updater.State.Available -> getString(R.string.update_ready, state.release.number.toInt())
                     is Updater.State.UpToDate -> getString(R.string.updates_up_to_date)
-                    is Updater.State.NoToken -> getString(R.string.updates_no_key)
                     is Updater.State.Failed -> state.message
                 }
                 Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
@@ -2042,17 +2041,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showUpdateDialog() {
-        val input = android.widget.EditText(this).apply {
-            hint = getString(R.string.updates_hint)
-            setSingleLine()
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            Updater.token(this@MainActivity)?.let { setText(it) }
-        }
-        val box = android.widget.FrameLayout(this).apply {
-            setPadding(dp(20), dp(8), dp(20), 0)
-            addView(input)
-        }
+        Updater.forgetOldKey(this)
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(R.string.updates_title)
             .setMessage(
@@ -2065,16 +2054,7 @@ class MainActivity : AppCompatActivity() {
                     "\nFull sensor: $maxResReport" +
                     "\nLens depth: ${DepthEstimator.status}\nLast lens photo: ${PhotoDeveloper.lastLensNote}"
             )
-            .setView(box)
-            .setPositiveButton(R.string.updates_save) { _, _ ->
-                Updater.setToken(this, input.text.toString())
-                checkForUpdate(showResult = true)
-            }
-            .setNeutralButton(R.string.updates_create_key) { _, _ ->
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.TOKEN_HELP_URL)))
-                } catch (_: Exception) {}
-            }
+            .setPositiveButton(R.string.updates_check) { _, _ -> checkForUpdate(showResult = true) }
             .setNegativeButton(R.string.updates_close, null)
             .show()
     }
