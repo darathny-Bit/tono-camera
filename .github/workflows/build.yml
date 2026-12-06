@@ -19,7 +19,21 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+      - name: Unlock release key
+        if: github.event_name != 'pull_request'
+        env:
+          TONO_SIGNING_PASSWORD: ${{ secrets.TONO_SIGNING_PASSWORD }}
+        run: |
+          if [ -z "$TONO_SIGNING_PASSWORD" ]; then
+            echo "::error::Add the TONO_SIGNING_PASSWORD secret (Settings > Secrets and variables > Actions) so builds are signed with the private key."
+            exit 1
+          fi
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in app/tono-release.jks.enc \
+            -out "$RUNNER_TEMP/tono-release.jks" -pass env:TONO_SIGNING_PASSWORD
+          echo "TONO_KEYSTORE=$RUNNER_TEMP/tono-release.jks" >> "$GITHUB_ENV"
       - name: Build
+        env:
+          TONO_SIGNING_PASSWORD: ${{ secrets.TONO_SIGNING_PASSWORD }}
         run: ./gradlew --no-daemon --stacktrace assembleRelease
       - name: Rename APK
         run: cp app/build/outputs/apk/release/app-release.apk Tono-${{ github.run_number }}.apk

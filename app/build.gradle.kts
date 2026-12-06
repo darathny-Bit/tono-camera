@@ -22,11 +22,23 @@ android {
 
     signingConfigs {
         create("sideload") {
-            // Test key kept in the repo so every build installs over the last one.
-            storeFile = file("tono-sideload.jks")
-            storePassword = "tonocamera"
-            keyAlias = "tono"
-            keyPassword = "tonocamera"
+            // The repo is public, so builds people install are signed with a private key:
+            // build.yml decrypts tono-release.jks.enc with the TONO_SIGNING_PASSWORD secret.
+            // Without it (local builds, test workflows) the old public test key is used,
+            // which must never be published.
+            val releaseKey = System.getenv("TONO_KEYSTORE")
+            val releasePw = System.getenv("TONO_SIGNING_PASSWORD")
+            if (!releaseKey.isNullOrEmpty() && !releasePw.isNullOrEmpty()) {
+                storeFile = file(releaseKey)
+                storePassword = releasePw
+                keyAlias = "tono"
+                keyPassword = releasePw
+            } else {
+                storeFile = file("tono-sideload.jks")
+                storePassword = "tonocamera"
+                keyAlias = "tono"
+                keyPassword = "tonocamera"
+            }
         }
     }
 
