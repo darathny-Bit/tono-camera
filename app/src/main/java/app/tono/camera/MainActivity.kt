@@ -128,6 +128,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnWb: TextView
     private lateinit var btnRes: TextView
     private lateinit var btnHdr: TextView
+    private lateinit var btnRich: TextView
     private lateinit var wbPicker: LinearLayout
     private lateinit var level: LevelIndicator
     private var wbMode = CameraMetadata.CONTROL_AWB_MODE_AUTO
@@ -207,6 +208,7 @@ class MainActivity : AppCompatActivity() {
         btnWb = findViewById(R.id.btnWb)
         btnRes = findViewById(R.id.btnRes)
         btnHdr = findViewById(R.id.btnHdr)
+        btnRich = findViewById(R.id.btnRich)
         wbPicker = findViewById(R.id.wbPicker)
         level = findViewById(R.id.level)
         previewView = findViewById(R.id.preview)
@@ -1113,6 +1115,10 @@ class MainActivity : AppCompatActivity() {
             takeNightStack(ic)
             return
         }
+        if (richActive()) {
+            takeNightStack(ic, rich = true)
+            return
+        }
         if (maxResActive()) {
             takeMaxResPhoto()
             return
@@ -1261,15 +1267,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Night without the phone's own night mode: several frames, aligned and averaged. */
-    private fun takeNightStack(ic: ImageCapture) {
+    /**
+     * Night (3 s hold) and Rich (4 quick frames, Photo mode) share one merge. Rich shoots half a stop
+     * darker to keep highlight colour, then lifts shadows gently and always uses Leica-style colour.
+     */
+    private fun takeNightStack(ic: ImageCapture, rich: Boolean = false) {
         busy = true
         val shot = CaptureTimings.shutterPressed()
-        val chosenLook = look
+        val chosenLook = if (rich && look == Look.NATURAL) Look.CLASSIC else look
         val mirror = lensFacing == CameraSelector.LENS_FACING_FRONT
         val cam = camera
         val exposure = cam?.cameraInfo?.exposureState
         val priorIndex = exposure?.exposureCompensationIndex ?: 0
-        val hdr = nightHdr()
+        val hdr = !rich && nightHdr()
         blink()
         countdown.textSize = 26f
         countdown.text = getString(R.string.night_hold)
@@ -1281,24 +1291,26 @@ class MainActivity : AppCompatActivity() {
                     // HDR: a stop darker instead, so highlights keep detail; the merge lifts the shadows.
                     val stop = (1f / exposure.exposureCompensationStep.toFloat()).roundToInt()
                     val range = exposure.exposureCompensationRange
-                    val ev = if (hdr) -stop else stop
+                    val ev = when { rich -> -(stop / 2).coerceAtLeast(1); hdr -> -stop; else -> stop }
                     cam!!.cameraControl.setExposureCompensationIndex((priorIndex + ev).coerceIn(range.lower, range.upper))
-                    delay(500)
+                    delay(if (rich) 300L else 500L)
                 }
                 // Hold still for about three seconds: keep taking frames until the time is up.
                 val frames = ArrayList<ByteArray>()
                 var rotation = 0
                 val start = android.os.SystemClock.elapsedRealtime()
-                while (frames.size < NightMerge.MAX_FRAMES) {
+                val maxFrames = if (rich) NightMerge.RICH_FRAMES else NightMerge.MAX_FRAMES
+                while (frames.size < maxFrames) {
                     val elapsed = android.os.SystemClock.elapsedRealtime() - start
-                    if (elapsed >= NightMerge.HOLD_MS && frames.size >= NightMerge.MIN_FRAMES) break
+                    if (!rich && elapsed >= NightMerge.HOLD_MS && frames.size >= NightMerge.MIN_FRAMES) break
                     val (bytes, rot) = captureJpeg(ic)
                     if (frames.isEmpty()) rotation = rot
                     frames += bytes
                     val now = android.os.SystemClock.elapsedRealtime() - start
                     val left = ((NightMerge.HOLD_MS - now + 999) / 1000).coerceAtLeast(0)
                     countdown.text = if (left > 0) "${getString(R.string.night_hold)}  $left" else getString(R.string.night_hold)
-                    shutter.progress = (now.toFloat() / NightMerge.HOLD_MS).coerceIn(0f, 1f)
+                    shutter.progress = if (rich) frames.size.toFloat() / maxFrames
+                        else (now.toFloat() / NightMerge.HOLD_MS).coerceIn(0f, 1f)
                 }
                 CaptureTimings.captured(shot)
                 cam?.cameraControl?.setExposureCompensationIndex(priorIndex)
@@ -1306,7 +1318,7 @@ class MainActivity : AppCompatActivity() {
                 countdown.textSize = 22f
                 countdown.text = "Processing…"
                 shutter.progress = 0f
-                val stacked = NightMerge.merge(frames, hdr) { p -> runOnUiThread { shutter.progress = p } }
+                val stacked = NightMerge.merge(frames, hdr, rich) { p -> runOnUiThread { shutter.progress = p } }
                 shutter.progress = -1f
                 countdown.visibility = View.GONE
                 countdown.textSize = 96f
@@ -1324,7 +1336,7 @@ class MainActivity : AppCompatActivity() {
                 countdown.visibility = View.GONE
                 countdown.textSize = 96f
                 busy = false
-                Toast.makeText(this@MainActivity, "Night photo failed", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, if (rich) "Rich photo failed" else "Night photo failed", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1649,7 +1661,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun nightHdr() = prefs.getBoolean("nightHdr", false)
 
+    private fun richOn() = prefs.getBoolean("rich", false)
+    private fun richActive() = mode == Mode.PHOTO && richOn() && activeLens() == null && look !is FilmLook
+
     private fun updateHdrButton() {
+        btnRich.visibility = if (mode == Mode.PHOTO) View.VISIBLE else View.GONE
+        btnRich.alpha = if (richOn()) 1f else 0.45f
+        btnRich.paintFlags = if (richOn()) btnRich.paintFlags and android.graphics.Paint.STRIKE_THRU_TEXT_FLAG.inv()
+            else btnRich.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
         btnHdr.visibility = if (mode == Mode.NIGHT && !nightUsesExtension) View.VISIBLE else View.GONE
         btnHdr.alpha = if (nightHdr()) 1f else 0.45f
         btnHdr.paintFlags = if (nightHdr()) btnHdr.paintFlags and android.graphics.Paint.STRIKE_THRU_TEXT_FLAG.inv()
@@ -1657,6 +1676,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupResolution() {
+        btnRich.setOnClickListener {
+            val on = !richOn()
+            prefs.edit().putBoolean("rich", on).apply()
+            updateResLabel()
+            Toast.makeText(this, if (on) "Rich on: 4 frames merged for fuller colour and depth (12 MP)" else "Rich off", Toast.LENGTH_SHORT).show()
+        }
         btnHdr.setOnClickListener {
             val on = !nightHdr()
             prefs.edit().putBoolean("nightHdr", on).apply()
@@ -1712,6 +1737,7 @@ class MainActivity : AppCompatActivity() {
         checkMaxRes()
         val base = imageCapture?.resolutionInfo?.resolution
         val size = when {
+            richActive() -> base
             maxResActive() -> maxRes!!.size
             superResActive() && base != null -> superScale().let { k -> Size((base.width * k).roundToInt(), (base.height * k).roundToInt()) }
             else -> base

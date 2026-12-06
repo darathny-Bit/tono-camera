@@ -29,6 +29,7 @@ object NightMerge {
     const val HOLD_MS = 3000L
     const val MIN_FRAMES = 6
     const val MAX_FRAMES = 15
+    const val RICH_FRAMES = 4
     private const val TILE = 32 // full-res tile size
     private const val TAG = "TonoNight"
 
@@ -109,7 +110,7 @@ object NightMerge {
     /**
      * Merges a burst. [onProgress] gets 0..1. Returns the finished, not-yet-turned picture.
      */
-    suspend fun merge(frames: List<ByteArray>, hdr: Boolean = false, onProgress: (Float) -> Unit = {}): Bitmap = withContext(Dispatchers.Default) {
+    suspend fun merge(frames: List<ByteArray>, hdr: Boolean = false, rich: Boolean = false, onProgress: (Float) -> Unit = {}): Bitmap = withContext(Dispatchers.Default) {
         // 1. Lucky reference.
         val scores = frames.map { sharpness(it) }
         val refIndex = scores.indices.maxByOrNull { scores[it] } ?: 0
@@ -256,7 +257,7 @@ object NightMerge {
         }
         onProgress(0.9f)
 
-        if (hdr) {
+        if (hdr || rich) {
             // Local tone map on log brightness: compress the large-scale light (edge-aware base),
             // keep the fine detail. Shadows come up, bright lights stay put.
             for (i in 0 until n) s2[i] = ln(yP[i].coerceAtLeast(0.5f) / 255f)
@@ -268,8 +269,9 @@ object NightMerge {
             val anchor = minOf(maxBase, ln(0.92f))
             for (i in 0 until n) {
                 val l = yP[i]; val base = s1[i]
-                val newBase = anchor + (base - anchor) * 0.55f
-                val gain = exp(newBase - base).coerceIn(0.8f, 4f)
+                // Rich keeps more of the scene's contrast (deep shadows), Night HDR lifts harder.
+                val newBase = anchor + (base - anchor) * (if (rich) 0.78f else 0.55f)
+                val gain = exp(newBase - base).coerceIn(0.8f, if (rich) 2f else 4f)
                 val y = exp(l) * 255f * gain
                 yP[i] = y
                 // Chroma follows brightness, a little less so colours don't get garish.
@@ -277,6 +279,19 @@ object NightMerge {
                 cb[i] *= cg; cr[i] *= cg
             }
             onProgress(0.93f)
+        }
+
+        if (rich) {
+            // Depth: wide, gentle local contrast on the mid-tones (the clean merge lets it go further
+            // than one frame could), and a little more colour where noise used to be.
+            System.arraycopy(yP, 0, s1, 0, n)
+            boxBlur(s1, w, h, (maxOf(w, h) / 120).coerceAtLeast(6))
+            for (i in 0 until n) {
+                val y = yP[i] / 255f
+                val mid = (4f * y * (1f - y)).coerceIn(0f, 1f)
+                yP[i] += 0.3f * mid * (yP[i] - s1[i])
+                cb[i] *= 1.06f; cr[i] *= 1.06f
+            }
         }
 
         // Sharpen: unsharp mask radius 2 on detail clearly above the noise only.
