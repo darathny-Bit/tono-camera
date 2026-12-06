@@ -1,6 +1,6 @@
-import numpy as np, tensorflow as tf, time, sys
+import numpy as np, tensorflow as tf, time, sys, os
 tf.random.set_seed(0)
-clean = np.concatenate([np.load(f'clean_{s}.npy') for s in (1,2,3,4)]).astype(np.float32)
+clean = np.concatenate([np.load(f'clean2_{s}.npy') for s in (1,2,3,4)]).astype(np.float32)
 print(clean.shape)
 def srgb2lin(x): return tf.where(x <= 0.04045, x / 12.92, ((x + 0.055) / 1.055) ** 2.4)
 def lin2srgb(x): x = tf.clip_by_value(x, 0, 1); return tf.where(x <= 0.0031308, 12.92 * x, 1.055 * tf.pow(tf.maximum(x, 1e-8), 1 / 2.4) - 0.055)
@@ -35,14 +35,21 @@ out = tf.keras.layers.Subtract()([inp, r])
 model = tf.keras.Model(inp, out)
 model.summary(print_fn=lambda s: None)
 print('params', model.count_params())
-opt = tf.keras.optimizers.Adam(tf.keras.optimizers.schedules.CosineDecay(6e-4, int(sys.argv[1])))
+opt = tf.keras.optimizers.Adam(tf.keras.optimizers.schedules.CosineDecay(float(os.environ.get("LR","6e-4")), int(sys.argv[1])))
 @tf.function
 def step(x, y):
     with tf.GradientTape() as t:
-        loss = tf.reduce_mean(tf.abs(model(x, training=True) - y))
+        p = model(x, training=True)
+        # L1 plus a gradient term: keeping fine texture and edges matters as much as removing noise.
+        gp_x = p[:, :, 1:] - p[:, :, :-1]; gy_x = y[:, :, 1:] - y[:, :, :-1]
+        gp_y = p[:, 1:] - p[:, :-1]; gy_y = y[:, 1:] - y[:, :-1]
+        loss = tf.reduce_mean(tf.abs(p - y)) + 0.7 * (tf.reduce_mean(tf.abs(gp_x - gy_x)) + tf.reduce_mean(tf.abs(gp_y - gy_y)))
     g = t.gradient(loss, model.trainable_variables)
     opt.apply_gradients(zip(g, model.trainable_variables))
     return loss
+import os
+if len(sys.argv)>2 and sys.argv[2]=='resume' and os.path.exists('den2.weights.h5'):
+    model(tf.zeros((1,64,64,3))); model.load_weights('den2.weights.h5'); print('resumed', flush=True)
 t0 = time.time()
 for i in range(int(sys.argv[1])):
     x, y = make_batch()
@@ -52,7 +59,8 @@ for i in range(int(sys.argv[1])):
         p = model(xv)
         def psnr(a, b): return float(tf.reduce_mean(tf.image.psnr(a, b, 1.0)))
         print(i, float(l), 'noisy %.2f dB -> %.2f dB' % (psnr(xv, yv), psnr(tf.clip_by_value(p,0,1), yv)), '%.0fs' % (time.time() - t0), flush=True)
-model.save_weights('den.weights.h5')
+        model.save_weights('den2.weights.h5')
+model.save_weights('den2.weights.h5')
 # Export: fixed tile size for the phone.
 T = 512
 @tf.function(input_signature=[tf.TensorSpec([1, T, T, 3], tf.float32)])
@@ -60,5 +68,5 @@ def serve(x): return tf.clip_by_value(model(x), 0.0, 1.0)
 conv = tf.lite.TFLiteConverter.from_concrete_functions([serve.get_concrete_function()], model)
 conv.optimizations = [tf.lite.Optimize.DEFAULT]
 conv.target_spec.supported_types = [tf.float16]
-open('tono_denoise.tflite', 'wb').write(conv.convert())
+open('unused.tflite', 'wb').write(conv.convert())
 print('exported')
