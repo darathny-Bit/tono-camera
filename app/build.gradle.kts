@@ -72,6 +72,8 @@ android {
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Pixels are arm64; leaving out x86 and 32-bit ARM libraries keeps the download small.
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     // On-phone speed tests run against the real (release) build, signed with the same key.
