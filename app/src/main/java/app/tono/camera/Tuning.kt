@@ -64,6 +64,8 @@ data class NightParams(
     val fusionRange: Float = 0.25f,
     /** Night only: run the neural denoiser when the merged picture's noise (sigma, 0..255) is at least this. */
     val neuralSigma: Float = 4f,
+    /** The merge's sigma estimate reads texture as noise; the model is told sigma times this. */
+    val neuralSigmaScale: Float = 0.6f,
     /** Strength of the usual filters after the neural pass (1 = unchanged). */
     val neuralFilterScale: Float = 1.0f,
     // Sharpen
