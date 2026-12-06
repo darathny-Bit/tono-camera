@@ -39,8 +39,8 @@ drawn into the saved photo only.
 - A band of depth around the focus point (about 10%) is kept sharp, so a whole face stays in
   focus; a real f/1.2 lens would already soften the ears.
 - The largest disc drawn is 5.6% of the frame's long side.
-- The depth model adds about 99 MB to the app and is fetched at build time
-  (`fetchDepthModel` in `app/build.gradle.kts`, checked against a SHA-256).
+- The depth model adds about 50 MB to the app. It is Depth Anything V2 (small) with its weights
+  stored at half precision (`scripts/depth_model_to_fp16.py`), kept in `app/src/main/assets`.
 - If the depth model can't run, the photo is saved with the lens's framing, corners and glow but
   no blur, and the settings dialog (sliders icon) says why.
 
