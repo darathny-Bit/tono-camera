@@ -1,4 +1,6 @@
-# Standalone check of a denoiser .tflite (old.tflite / new.tflite in the working dir): pip install ai-edge-litert numpy; python denoise_bench.py
+# Standalone check of denoiser .tflite models: pip install ai-edge-litert numpy; python denoise_bench.py a.tflite b.tflite ...
+# A model with a 4-channel input gets the noise level as sigma/10 (0-255 units) in channel 4.
+import sys
 import numpy as np
 from ai_edge_litert.interpreter import Interpreter
 T=512; rng=np.random.default_rng(1)
@@ -25,9 +27,11 @@ enc=lambda v: np.where(v<=0.0031308,12.92*v,1.055*np.power(np.clip(v,0,1),1/2.4)
 clean=enc(lin)*255
 FLAT=(slice(300,480),slice(20,130))
 def luma(im): return 0.299*im[...,0]+0.587*im[...,1]+0.114*im[...,2]
-def run(model,img):
+def run(model,img,sig=0):
     it=Interpreter(model); it.allocate_tensors()
-    it.set_tensor(it.get_input_details()[0]['index'],(img/255).astype(np.float32)[None])
+    inp=it.get_input_details()[0]; x=(img/255).astype(np.float32)
+    if inp['shape'][-1]==4: x=np.concatenate([x,np.full(x.shape[:2]+(1,),sig/10,np.float32)],-1)
+    it.set_tensor(inp['index'],x[None])
     it.invoke(); return it.get_tensor(it.get_output_details()[0]['index'])[0]*255
 def texkept(o):
     a=luma(clean)[TB].ravel(); b=luma(o)[TB].ravel(); a=a-a.mean(); b=b-b.mean(); return (a@b)/(a@a)
@@ -55,5 +59,5 @@ def hue(o):
 print("clean edge rise",rise(clean))
 for sig in [1.5,3,5,8,12]:
     noisy=np.clip(clean+rng.normal(0,sig,clean.shape),0,255)
-    for name,o in [("noisy",noisy),("old",run("old.tflite",noisy)),("new",run("new.tflite",noisy))]:
-        print(f"sigma {sig:>4}: {name:5} noise {noise(o):5.2f}  texture kept {texkept(o):4.2f}  star detail {stardetail(o):4.2f}  edge {rise(o):4.1f}px  hue {hue(o):4.1f}%")
+    for name,o in [("noisy",noisy)]+[(m.rsplit('/',1)[-1][:12],run(m,noisy,sig)) for m in sys.argv[1:]]:
+        print(f"sigma {sig:>4}: {name:12} noise {noise(o):5.2f}  texture kept {texkept(o):4.2f}  star detail {stardetail(o):4.2f}  edge {rise(o):4.1f}px  hue {hue(o):4.1f}%")

@@ -124,7 +124,7 @@ class NeuralDenoiseQualityTest {
         val n = tw * th
         val y = FloatArray(n) { 60f + 20f * rnd.nextFloat() }; val cb = FloatArray(n) { rnd.nextFloat() - 0.5f }; val cr = FloatArray(n) { rnd.nextFloat() - 0.5f }
         val t0 = System.nanoTime()
-        val ran = NeuralDenoise.denoiseYcc(y, cb, cr, tw, th)
+        val ran = NeuralDenoise.denoiseYcc(y, cb, cr, tw, th, 8f)
         val ms = (System.nanoTime() - t0) / 1e6
         val per12 = ms * 12_000_000.0 / n
         r.info("${tw}x$th: ${NeuralDenoise.status}; %.0f ms, about %.0f ms per 12 MP%s".format(ms, per12, if (onEmulator) " (emulator)" else ""))
