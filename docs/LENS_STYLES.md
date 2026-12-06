@@ -36,8 +36,10 @@ drawn into the saved photo only.
 
 - Depth from a single photo is a good guess, not a measurement. Fine hair, spokes and glass can
   end up on the wrong side of the focus plane.
-- A band of depth around the focus point (about 10%) is kept sharp, so a whole face stays in
-  focus; a real f/1.2 lens would already soften the ears.
+- A band of depth around the focus point (about 10%) is held sharp, so a whole face stays in
+  focus; a real f/1.2 lens would already soften the ears. Outside it the blur eases in gradually
+  and reaches the full real-lens size, with no step, so a floor or table running away from the
+  subject melts out of focus instead of ending at a line.
 - The largest disc drawn is 5.6% of the frame's long side.
 - The depth model adds about 50 MB to the app. It is Depth Anything V2 (small) with its weights
   stored at half precision (`scripts/depth_model_to_fp16.py`), kept in `app/src/main/assets`.
@@ -58,6 +60,7 @@ Synthetic photos with exactly known depth go through the same code as real photo
 | Blur shrinks at every step down the apertures | always |
 | Fine detail kept at the focus plane, wide open | Lumen ≥ 88%, Nocturne ≥ 70% (its glow) |
 | Fine detail left 4 m behind a subject at 1 m | ≤ 5% |
+| Roll-off along a receding floor | no step over 36% of full contrast between neighbouring bands |
 | Subject edge against a blurred wall | ≥ 60% detail kept at the edge, ≤ 8% colour spill |
 | Blurred wall keeps its brightness | 93 to 103% |
 | Corner darkening wide open | Lumen 1.2 to 1.8 stops, Nocturne 1.9 to 2.5; ≤ 0.6 at f/5.6 |

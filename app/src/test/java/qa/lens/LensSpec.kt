@@ -26,6 +26,8 @@ class LensSpec(
     companion object {
         const val BLUR_TOLERANCE = 0.10
         const val MAX_EDGE_SPILL = 0.08
+        /** Largest share of full contrast lost between two neighbouring 16-row bands of a receding floor. */
+        const val MAX_ROLL_OFF_STEP = 0.36
         const val MAX_RENDER_MS = 6000L
 
         private val specs = mapOf(

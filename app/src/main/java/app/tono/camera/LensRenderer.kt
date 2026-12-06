@@ -30,7 +30,10 @@ object LensRenderer {
     /** Largest blur radius drawn, as a fraction of the long side (a 5.6% wide disc). */
     const val MAX_RADIUS_FRACTION = 0.028
 
-    private const val LAYERS = 14
+    private const val LAYERS = 24
+
+    /** Where the blur reaches half its thin-lens size, in units of the in-focus band. */
+    private const val ROLL_OFF = 1.6f
     private const val RIM_INNER = 0.8f
 
     /** Relative inverse depth: larger = nearer, 0 = infinitely far. Any scale. */
@@ -198,10 +201,12 @@ object LensRenderer {
         parallelRows(h) { y0, y1 ->
             for (y in y0 until y1) for (x in 0 until w) {
                 val i = y * w + x
-                // Inside the dead zone nothing blurs; well outside it the blur is the full
-                // thin-lens size, with a smooth hand-over between.
+                // A real lens blurs in proportion to the distance from the focus plane. Depth
+                // maps wobble across one subject, so the blur is held back near the plane and
+                // eases up to the full thin-lens size, with no step anywhere along the way.
                 val dd = abs(plan.dioptresPerUnit * (disp[i] - plan.focusDepth))
-                var r = dd * perDioptre * smooth(plan.deadZoneDioptres, 2.5f * plan.deadZoneDioptres, dd)
+                val knee = ROLL_OFF * plan.deadZoneDioptres
+                var r = dd * perDioptre * (dd * dd / (dd * dd + knee * knee))
                 if (corner > 0f) {
                     val rho2 = ((x - cx) * (x - cx) + (y - cy) * (y - cy)) * invHalfDiag2
                     r = hypot(r, corner * rho2)
@@ -347,7 +352,7 @@ object LensRenderer {
                             val i = y * w + x
                             if (layer[i] != lb8) continue
                             val r = radius[i]
-                            val sharp = 1f - smooth(0.35f, 1.1f, r)
+                            val sharp = 1f - smooth(0.3f, 1.6f, r)
                             if (r < 0.5f) {
                                 val j = y * stride + x
                                 aR[j] += lr[i]; aR[j + 1] -= lr[i]

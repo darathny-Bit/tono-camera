@@ -124,6 +124,36 @@ class LensBenchmarkTest {
         }
     }
 
+    @Test fun blurGrowsGraduallyAlongARecedingSurface() {
+        for (style in LensStyle.ALL) {
+            // A checkered floor running from 0.1 to 2 dioptres down the frame, focused at 1 m.
+            // The focus distance of the wider lens is closer so both get a clear blur.
+            val s = LensScenes.scene(rgb(60, 60, 60), 0f)
+            for (y in 0 until H) for (x in 0 until W) {
+                s.px[y * W + x] = if (((x / 8) + (y / 8)) % 2 == 0) rgb(200, 200, 200) else rgb(50, 50, 50)
+                s.depth[y * W + x] = 0.1f + 1.9f * y / (H - 1)
+            }
+            val out = s.render(LensShot(style, style.maxAperture, 0.5f, 0.47f, 1.0f))
+            // Checker contrast in 16-row bands across the middle of the frame.
+            val bands = (0 until H / 16).map { b ->
+                var hi = 0.0; var hn = 0; var lo = 0.0; var ln = 0
+                for (y in b * 16 until b * 16 + 16) for (x in 480 until 1120) {
+                    val l = LensScenes.luma(out[y * W + x])
+                    if (((x / 8) + (y / 8)) % 2 == 0) { hi += l; hn++ } else { lo += l; ln++ }
+                }
+                (hi / hn - lo / ln) / (hi / hn + lo / ln)
+            }
+            val full = bands.max()
+            val steepest = bands.zipWithNext { a, b -> abs(a - b) / full }.max()
+            val focusBand = bands.indexOf(full)
+            val softerAway = bands.first() < 0.3 * full && bands.last() < 0.3 * full
+            record("Roll-off along a receding floor: biggest contrast step between neighbouring bands", style, "%.0f%% (limit %.0f%%)".format(steepest * 100, LensSpec.MAX_ROLL_OFF_STEP * 100))
+            if (style == LensStyle.NOCTURNE_50) assertTrue("${style.label}: far and near ends of the floor should be clearly blurred", softerAway)
+            assertTrue("${style.label}: sharpest band $focusBand should be near the focus point", focusBand in 26..44)
+            assertTrue("${style.label}: blur jumps by ${steepest * 100}% of full contrast between neighbouring bands", steepest <= LensSpec.MAX_ROLL_OFF_STEP)
+        }
+    }
+
     // ------------------------------------------------------------------ edges
 
     @Test fun subjectEdgeIsCleanAgainstBlurredBackground() {
