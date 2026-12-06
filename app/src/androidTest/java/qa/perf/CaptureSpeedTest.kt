@@ -51,7 +51,7 @@ class CaptureSpeedTest {
     private fun tapShutter() = scenario.onActivity { it.findViewById<View>(R.id.shutter).performClick() }
 
     @Test fun launchToFirstFrame() {
-        val ms = (rec.frames.first() - launchedAtNs) / 1e6
+        val ms = (rec.frameArrivals.first() - launchedAtNs) / 1e6
         report("Open app to first viewfinder frame", ms, "ms", Budgets.LAUNCH_TO_FIRST_FRAME)
         assertTrue("App took %.0f ms to show the viewfinder".format(ms), ms <= Budgets.LAUNCH_TO_FIRST_FRAME)
     }

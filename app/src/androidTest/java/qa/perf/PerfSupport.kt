@@ -34,12 +34,18 @@ class TimingRecorder : CaptureTimings.Listener {
     val captured = ConcurrentHashMap<Long, Long>()
     val saved = ConcurrentHashMap<Long, Long>()
     val savedUris = CopyOnWriteArrayList<Uri>()
-    val frames = CopyOnWriteArrayList<Long>() // elapsed-realtime nanoseconds
+    /** Sensor timestamps of viewfinder frames (for frame rate and stalls). */
+    val frames = CopyOnWriteArrayList<Long>()
+    /** When each frame reached the app, SystemClock.elapsedRealtimeNanos() (for launch time). */
+    val frameArrivals = CopyOnWriteArrayList<Long>()
 
     override fun onShutter(id: Long, atMs: Long) { shutter[id] = atMs }
     override fun onCaptured(id: Long, atMs: Long) { captured[id] = atMs }
     override fun onSaved(id: Long, atMs: Long, uri: Uri) { saved[id] = atMs; savedUris += uri }
-    override fun onPreviewFrame(timestampNs: Long) { frames += timestampNs }
+    override fun onPreviewFrame(timestampNs: Long) {
+        frames += timestampNs
+        frameArrivals += android.os.SystemClock.elapsedRealtimeNanos()
+    }
 
     fun install() { CaptureTimings.listener = this }
     fun uninstall() { if (CaptureTimings.listener === this) CaptureTimings.listener = null }
