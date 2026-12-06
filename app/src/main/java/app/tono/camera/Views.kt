@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import kotlin.math.abs
 
 private fun View.dp(v: Float) = v * resources.displayMetrics.density
 
@@ -129,4 +130,61 @@ class ShutterButton @JvmOverloads constructor(
             }
         }
     }
+}
+
+/**
+ * Horizon leveller: a line through the middle of the viewfinder that tilts with the phone and
+ * turns into one solid accent line when the phone is level.
+ */
+class LevelIndicator @JvmOverloads constructor(
+    context: Context, attrs: AttributeSet? = null,
+) : View(context, attrs) {
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = dp(1.6f)
+        strokeCap = Paint.Cap.ROUND
+    }
+    private var tiltDeg = 0f
+    private var baseDeg = 0f
+    private var shown = false
+
+    /**
+     * [deg] is how far the horizon is off level (canvas degrees, clockwise); [base] is 0 when the
+     * phone is held upright and +-90 when it's held sideways. Null hides the leveller.
+     */
+    fun setTilt(deg: Float?, base: Float = 0f) {
+        val wasLevel = shown && abs(tiltDeg) < LEVEL_DEG
+        shown = deg != null
+        baseDeg = base
+        if (deg != null) tiltDeg = deg
+        val isLevel = shown && abs(tiltDeg) < LEVEL_DEG
+        if (isLevel && !wasLevel) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (!shown) return
+        val cx = width / 2f
+        val cy = height / 2f
+        val half = minOf(width, height) * 0.16f
+        val level = abs(tiltDeg) < LEVEL_DEG
+        canvas.save()
+        canvas.rotate(baseDeg, cx, cy)
+        if (level) {
+            line.color = context.getColor(R.color.accent)
+            canvas.drawLine(cx - half * 1.3f, cy, cx + half * 1.3f, cy, line)
+            canvas.restore()
+            return
+        }
+        // Fixed side marks show where level is; the middle bar tilts with the phone.
+        line.color = 0xCCFFFFFF.toInt()
+        canvas.drawLine(cx - half * 1.3f, cy, cx - half * 1.05f, cy, line)
+        canvas.drawLine(cx + half * 1.05f, cy, cx + half * 1.3f, cy, line)
+        canvas.save()
+        canvas.rotate(tiltDeg, cx, cy)
+        canvas.drawLine(cx - half * 0.9f, cy, cx + half * 0.9f, cy, line)
+        canvas.restore()
+        canvas.restore()
+    }
+
+    private companion object { const val LEVEL_DEG = 1.0f }
 }

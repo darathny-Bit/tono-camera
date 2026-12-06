@@ -14,6 +14,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.RandomAccessFile
@@ -25,6 +27,8 @@ import java.util.Locale
 /** Applies a look to a full-resolution JPEG and saves it to the gallery. */
 object PhotoDeveloper {
     private const val LUT_SIZE = 33
+    /** One photo developed at a time, so two full-resolution frames never sit in memory together. */
+    private val developLock = Mutex()
     private val cubeCache = HashMap<String, FloatArray>()
 
     @Synchronized
@@ -38,7 +42,7 @@ object PhotoDeveloper {
         mirror: Boolean,
         look: ColourLook,
         lens: LensShot? = null,
-    ): Pair<Uri, Bitmap> = withContext(Dispatchers.Default) {
+    ): Pair<Uri, Bitmap> = developLock.withLock { withContext(Dispatchers.Default) {
         val opts = BitmapFactory.Options().apply {
             inMutable = true
             inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -51,7 +55,12 @@ object PhotoDeveloper {
             ExifInterface(ByteArrayInputStream(jpeg)).rotationDegrees
         } catch (_: Exception) { 0 }
         val turn = if (exifRotation != 0) exifRotation else rotationDegrees
-        if (turn != 0 || mirror) {
+        // A full-resolution (e.g. 50 MP) frame is too big to copy just to turn it; record the
+        // rotation in EXIF instead, which every gallery honours.
+        val turnInExif = lens == null && !mirror && turn != 0 &&
+            bitmap.width.toLong() * bitmap.height > 20_000_000L
+        val savedOrientation = if (turnInExif) turn else 0
+        if (!turnInExif && (turn != 0 || mirror)) {
             val m = Matrix()
             m.postRotate(turn.toFloat())
             if (mirror) m.postScale(-1f, 1f)
@@ -66,11 +75,46 @@ object PhotoDeveloper {
         if (look is FilmLook) applyTexture(bitmap, look.recipe, 0.0)
 
         val uri = save(context, bitmap)
-        copyExif(context, jpeg, uri, lens)
+        copyExif(context, jpeg, uri, lens, savedOrientation)
+        var thumb = Bitmap.createScaledBitmap(bitmap, 240, 240 * bitmap.height / bitmap.width, true)
+        bitmap.recycle()
+        if (savedOrientation != 0) {
+            val m = Matrix().apply { postRotate(savedOrientation.toFloat()) }
+            thumb = Bitmap.createBitmap(thumb, 0, 0, thumb.width, thumb.height, m, true)
+        }
+        uri to thumb
+    } }
+
+    /** Night mode: [bitmap] is the stacked frame (not yet turned); [exifJpeg] gives the metadata. */
+    suspend fun developStackedAndSave(
+        context: Context,
+        stacked: Bitmap,
+        exifJpeg: ByteArray,
+        rotationDegrees: Int,
+        mirror: Boolean,
+        look: ColourLook,
+    ): Pair<Uri, Bitmap> = developLock.withLock { withContext(Dispatchers.Default) {
+        var bitmap = stacked
+        val exifRotation = try {
+            ExifInterface(ByteArrayInputStream(exifJpeg)).rotationDegrees
+        } catch (_: Exception) { 0 }
+        val turn = if (exifRotation != 0) exifRotation else rotationDegrees
+        if (turn != 0 || mirror) {
+            val m = Matrix()
+            m.postRotate(turn.toFloat())
+            if (mirror) m.postScale(-1f, 1f)
+            val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, m, true)
+            if (rotated !== bitmap) bitmap.recycle()
+            bitmap = rotated
+        }
+        if (!look.identity) applyCube(bitmap, cubeFor(look), LUT_SIZE)
+        if (look is FilmLook) applyTexture(bitmap, look.recipe, 0.0)
+        val uri = save(context, bitmap)
+        copyExif(context, exifJpeg, uri, null, 0)
         val thumb = Bitmap.createScaledBitmap(bitmap, 240, 240 * bitmap.height / bitmap.width, true)
         bitmap.recycle()
         uri to thumb
-    }
+    } }
 
     /**
      * Develops a RAW+JPEG pair with a film recipe: the DNG gives the picture, the phone's JPEG
@@ -278,7 +322,9 @@ object PhotoDeveloper {
         ExifInterface.TAG_EXPOSURE_BIAS_VALUE,
     )
 
-    private fun copyExif(context: Context, jpeg: ByteArray, uri: Uri, lens: LensShot? = null) {
+    private fun copyExif(
+        context: Context, jpeg: ByteArray, uri: Uri, lens: LensShot? = null, rotation: Int = 0,
+    ) {
         try {
             val src = ExifInterface(ByteArrayInputStream(jpeg))
             context.contentResolver.openFileDescriptor(uri, "rw")?.use { pfd ->
@@ -293,7 +339,13 @@ object PhotoDeveloper {
                         "Tono ${lens.style.label} at f/${LensStyle.formatAperture(lens.aperture)} (simulated lens)",
                     )
                 }
-                dst.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
+                val orientation = when (rotation) {
+                    90 -> ExifInterface.ORIENTATION_ROTATE_90
+                    180 -> ExifInterface.ORIENTATION_ROTATE_180
+                    270 -> ExifInterface.ORIENTATION_ROTATE_270
+                    else -> ExifInterface.ORIENTATION_NORMAL
+                }
+                dst.setAttribute(ExifInterface.TAG_ORIENTATION, orientation.toString())
                 dst.saveAttributes()
             }
         } catch (_: Exception) {

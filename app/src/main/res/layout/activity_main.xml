@@ -58,6 +58,28 @@
             android:contentDescription="@string/grid"
             android:src="@drawable/ic_grid" />
 
+        <TextView
+            android:id="@+id/btnWb"
+            android:layout_width="46dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/white_balance"
+            android:gravity="center"
+            android:textColor="@color/fg"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnRes"
+            android:layout_width="46dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/resolution"
+            android:gravity="center"
+            android:textColor="@color/fg"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
         <Space
             android:layout_width="0dp"
             android:layout_height="1dp"
@@ -101,6 +123,15 @@
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="@id/preview"
+        app:layout_constraintEnd_toEndOf="@id/preview"
+        app:layout_constraintStart_toStartOf="@id/preview"
+        app:layout_constraintTop_toTopOf="@id/preview" />
+
+    <app.tono.camera.LevelIndicator
+        android:id="@+id/level"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
         app:layout_constraintBottom_toBottomOf="@id/preview"
         app:layout_constraintEnd_toEndOf="@id/preview"
         app:layout_constraintStart_toStartOf="@id/preview"
@@ -213,6 +244,20 @@
         app:layout_constraintStart_toStartOf="@id/preview"
         app:layout_constraintTop_toTopOf="@id/preview" />
 
+    <!-- White balance picker, opened from the top bar -->
+    <LinearLayout
+        android:id="@+id/wbPicker"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="56dp"
+        android:background="@drawable/bg_chip"
+        android:orientation="horizontal"
+        android:padding="4dp"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="@id/preview"
+        app:layout_constraintStart_toStartOf="@id/preview"
+        app:layout_constraintTop_toTopOf="@id/preview" />
+
     <!-- Brightness slider, shown after tapping the viewfinder -->
     <LinearLayout
         android:id="@+id/exposureBar"
@@ -257,6 +302,17 @@
         app:layout_constraintBottom_toBottomOf="@id/preview"
         app:layout_constraintEnd_toEndOf="@id/preview"
         app:layout_constraintStart_toStartOf="@id/preview" />
+
+    <!-- Aperture ring, just above the mode carousel and shutter -->
+    <app.tono.camera.ApertureWheel
+        android:id="@+id/apertureWheel"
+        android:layout_width="0dp"
+        android:layout_height="40dp"
+        android:layout_marginHorizontal="40dp"
+        android:contentDescription="@string/aperture"
+        app:layout_constraintBottom_toTopOf="@id/modeStrip"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
 
     <!-- Mode carousel -->
     <FrameLayout

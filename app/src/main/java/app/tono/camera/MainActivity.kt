@@ -85,7 +85,9 @@ import kotlin.math.roundToInt
 @OptIn(UnstableApi::class)
 class MainActivity : AppCompatActivity() {
 
-    private enum class Mode(val label: Int) { VIDEO(R.string.mode_video), PHOTO(R.string.mode_photo) }
+    private enum class Mode(val label: Int) {
+        NIGHT(R.string.mode_night), PHOTO(R.string.mode_photo), VIDEO(R.string.mode_video)
+    }
 
     private lateinit var previewView: PreviewView
     private lateinit var focusRing: FocusRing
@@ -120,6 +122,17 @@ class MainActivity : AppCompatActivity() {
     private var look: ColourLook = Look.CLASSIC
     private var lensStyle: LensStyle? = null
     private var lensAperture = 0.0
+    private var tonemapStatus = "unknown"
+    private var nightUsesExtension = false
+    private lateinit var apertureWheel: ApertureWheel
+    private lateinit var btnWb: TextView
+    private lateinit var btnRes: TextView
+    private lateinit var wbPicker: LinearLayout
+    private lateinit var level: LevelIndicator
+    private var wbMode = CameraMetadata.CONTROL_AWB_MODE_AUTO
+    private var extensionsManager: androidx.camera.extensions.ExtensionsManager? = null
+    private var nightExtension = false
+    private var sensorManager: android.hardware.SensorManager? = null
     /** Last tap-to-focus point, 0..1 across and down the viewfinder, and when it was set. */
     private var focusPoint: Triple<Float, Float, Long>? = null
     private var focusLocked = false
@@ -177,6 +190,9 @@ class MainActivity : AppCompatActivity() {
         setupBottom()
         setupOrientation()
         setupUpdates()
+        setupWhiteBalance()
+        setupResolution()
+        sensorManager = getSystemService(android.hardware.SensorManager::class.java)
         loadLatestThumbnail()
 
         if (hasCamera()) startCamera()
@@ -186,6 +202,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindViews() {
+        apertureWheel = findViewById(R.id.apertureWheel)
+        btnWb = findViewById(R.id.btnWb)
+        btnRes = findViewById(R.id.btnRes)
+        wbPicker = findViewById(R.id.wbPicker)
+        level = findViewById(R.id.level)
         previewView = findViewById(R.id.preview)
         focusRing = findViewById(R.id.focusRing)
         grid = findViewById(R.id.grid)
@@ -280,15 +301,34 @@ class MainActivity : AppCompatActivity() {
         for (st in LensStyle.ALL) {
             lensBar.addView(chip(st.label, active?.id == st.id) { setLens(st) })
         }
-        if (active != null) {
-            // Tap to step through the apertures, widest first.
-            lensBar.addView(chip("f/" + LensStyle.formatAperture(lensAperture), false) {
-                val list = active.apertures
-                lensAperture = list[(list.indexOf(lensAperture) + 1) % list.size]
-                prefs.edit().putString("lensAperture", lensAperture.toString()).apply()
-                buildLensBar()
-            }.apply { setTextColor(getColor(R.color.accent)) })
+        updateApertureWheel()
+        updateLensVignette()
+    }
+
+    /** The aperture ring by the shutter. Turning it with no lens style on picks the last one used. */
+    private fun updateApertureWheel() {
+        if (!lensAllowed()) {
+            apertureWheel.visibility = View.GONE
+            return
         }
+        apertureWheel.visibility = View.VISIBLE
+        val active = activeLens()
+        val style = active ?: LensStyle.byId(prefs.getString("lastLens", null)) ?: LensStyle.ALL.first()
+        apertureWheel.dimmed = active == null
+        apertureWheel.setStops(style.apertures, if (active != null) lensAperture else style.maxAperture)
+        apertureWheel.onChange = { f ->
+            if (activeLens() == null) {
+                setLens(style)
+            }
+            lensAperture = f
+            prefs.edit().putString("lensAperture", f.toString()).apply()
+            apertureWheel.dimmed = false
+            updateLensVignette()
+        }
+    }
+
+    private fun updateLensVignette() {
+        val active = activeLens()
         lensVignette.setStops(
             if (active == null) 0.0
             else active.vignetteStops * (0.12 + 0.88 * active.openness(lensAperture, 1.5))
@@ -298,7 +338,13 @@ class MainActivity : AppCompatActivity() {
     private fun setLens(st: LensStyle?) {
         val before = lensStyle
         lensStyle = st
+        if (st != null) prefs.edit().putString("lastLens", st.id).apply()
         if (st != null && (st.id != before?.id || lensAperture !in st.apertures)) lensAperture = st.maxAperture
+        // Full-resolution capture is for plain photos; lens styles work at the standard size.
+        if ((st == null) != (before == null) && hiResWanted() && mode == Mode.PHOTO) {
+            lensStyle = st
+            bindCamera()
+        }
         prefs.edit().putString("lens", st?.id).putString("lensAperture", lensAperture.toString()).apply()
         buildLensBar()
         if (st != null) DepthEstimator.warmUp(this)
@@ -465,8 +511,26 @@ class MainActivity : AppCompatActivity() {
     private fun startCamera() {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
-            cameraProvider = future.get()
+            val provider = future.get()
+            cameraProvider = provider
             bindCamera()
+            try {
+                val ext = androidx.camera.extensions.ExtensionsManager.getInstanceAsync(this, provider)
+                ext.addListener({
+                    try {
+                        extensionsManager = ext.get()
+                        nightExtension = extensionsManager!!.isExtensionAvailable(
+                            CameraSelector.DEFAULT_BACK_CAMERA, androidx.camera.extensions.ExtensionMode.NIGHT
+                        )
+                        Log.i(TAG, "Night extension available: $nightExtension")
+                        if (mode == Mode.NIGHT) bindCamera()
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "No camera extensions", t)
+                    }
+                }, ContextCompat.getMainExecutor(this))
+            } catch (t: Throwable) {
+                Log.w(TAG, "No camera extensions", t)
+            }
         }, ContextCompat.getMainExecutor(this))
     }
 
@@ -503,21 +567,39 @@ class MainActivity : AppCompatActivity() {
 
         if (lensFacing == CameraSelector.LENS_FACING_BACK) findLenses(provider)
         if (lensFacing != CameraSelector.LENS_FACING_BACK) lens = Lens.MAIN
-        val cameraSelector = when (lens) {
+        val baseSelector = when (lens) {
             Lens.WIDE -> wideInfo?.cameraSelector
             Lens.TELE -> teleInfo?.cameraSelector
             Lens.MAIN -> null
         } ?: CameraSelector.Builder().requireLensFacing(lensFacing).build()
+        val useNightExt = mode == Mode.NIGHT && lens == Lens.MAIN && extensionsManager?.let {
+            try { it.isExtensionAvailable(baseSelector, androidx.camera.extensions.ExtensionMode.NIGHT) } catch (_: Throwable) { false }
+        } == true
+        val cameraSelector = if (useNightExt)
+            extensionsManager!!.getExtensionEnabledCameraSelector(baseSelector, androidx.camera.extensions.ExtensionMode.NIGHT)
+        else baseSelector
+        nightUsesExtension = useNightExt
 
         val group = UseCaseGroup.Builder().addUseCase(preview)
-        if (mode == Mode.PHOTO) {
-            val raw = look is FilmLook && recipes.rawEnabled && rawSupported(provider, cameraSelector)
+        if (mode != Mode.VIDEO) {
+            val raw = mode == Mode.PHOTO && look is FilmLook && recipes.rawEnabled && rawSupported(provider, cameraSelector)
+            val hiRes = mode == Mode.PHOTO && hiResWanted() && !raw && activeLens() == null
+            val icSelector = ResolutionSelector.Builder()
+                .setAspectRatioStrategy(ratio)
+                .setResolutionStrategy(androidx.camera.core.resolutionselector.ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+                .apply {
+                    if (hiRes) setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE)
+                }
+                .build()
             val builder = ImageCapture.Builder()
                 .setCaptureMode(
-                    if (raw) ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
-                    else ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG // falls back to minimize-latency
+                    when {
+                        raw || mode == Mode.NIGHT -> ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
+                        hiRes -> ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
+                        else -> ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG // falls back to minimize-latency
+                    }
                 )
-                .setResolutionSelector(selector)
+                .setResolutionSelector(icSelector)
                 .setFlashMode(flashMode)
                 .setTargetRotation(currentRotation)
             if (raw) {
@@ -556,6 +638,8 @@ class MainActivity : AppCompatActivity() {
         if (effect != null) lookStatus = "live look active"
         applyLookToPreview()
         useNeutralTonemap()
+        updateResLabel()
+        btnWb.text = wbLabel(wbMode)
         setupZoomChips()
         focusPoint = null
         focusLocked = false
@@ -590,24 +674,26 @@ class MainActivity : AppCompatActivity() {
      * starts from a calm, neutral image. Skipped if the camera doesn't offer it.
      */
     @OptIn(ExperimentalCamera2Interop::class)
-    private var tonemapStatus = "unknown"
-
     private fun useNeutralTonemap() {
         val cam = camera ?: return
         try {
             val modes = Camera2CameraInfo.from(cam.cameraInfo)
                 .getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.TONEMAP_AVAILABLE_TONE_MAP_MODES)
-                ?: run { tonemapStatus = "camera default (no tonemap info)"; return }
+                ?: IntArray(0)
+            val options = CaptureRequestOptions.Builder()
+            if (wbMode != CameraMetadata.CONTROL_AWB_MODE_AUTO) {
+                options.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, wbMode)
+            }
             if (CameraMetadata.TONEMAP_MODE_PRESET_CURVE !in modes) {
                 tonemapStatus = "camera default (sRGB curve not offered)"
+                Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(options.build())
                 return
             }
-            val options = CaptureRequestOptions.Builder()
+            options
                 .setCaptureRequestOption(CaptureRequest.TONEMAP_MODE, CameraMetadata.TONEMAP_MODE_PRESET_CURVE)
                 .setCaptureRequestOption(CaptureRequest.TONEMAP_PRESET_CURVE, CameraMetadata.TONEMAP_PRESET_CURVE_SRGB)
-                .build()
-            Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(options)
-            tonemapStatus = "neutral sRGB curve" 
+            Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(options.build())
+            tonemapStatus = "neutral sRGB curve"
         } catch (t: Throwable) {
             Log.w(TAG, "Neutral tone curve not applied", t)
         }
@@ -785,8 +871,9 @@ class MainActivity : AppCompatActivity() {
             override fun onDown(e: MotionEvent) = true
 
             override fun onSingleTapUp(e: MotionEvent): Boolean {
-                if (lookPicker.visibility == View.VISIBLE) {
+                if (lookPicker.visibility == View.VISIBLE || wbPicker.visibility == View.VISIBLE) {
                     lookPicker.visibility = View.GONE
+                    wbPicker.visibility = View.GONE
                     return true
                 }
                 focusAt(e.x, e.y, lock = false)
@@ -1009,6 +1096,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun takePhoto() {
         val ic = imageCapture ?: return
+        if (mode == Mode.NIGHT && !nightUsesExtension) {
+            takeNightStack(ic)
+            return
+        }
         val film = look as? FilmLook
         if (film != null && ic.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG) {
             takeRawPhoto(ic, film)
@@ -1052,6 +1143,79 @@ class MainActivity : AppCompatActivity() {
             }
         })
     }
+
+    /** Night without the phone's own night mode: several frames, aligned and averaged. */
+    private fun takeNightStack(ic: ImageCapture) {
+        busy = true
+        val shot = CaptureTimings.shutterPressed()
+        val chosenLook = look
+        val mirror = lensFacing == CameraSelector.LENS_FACING_FRONT
+        val cam = camera
+        val exposure = cam?.cameraInfo?.exposureState
+        val priorIndex = exposure?.exposureCompensationIndex ?: 0
+        blink()
+        countdown.textSize = 26f
+        countdown.text = getString(R.string.night_hold)
+        countdown.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            try {
+                // A stop brighter than usual; averaging the frames takes the extra noise back out.
+                if (exposure != null && exposure.isExposureCompensationSupported) {
+                    val plusOne = (1f / exposure.exposureCompensationStep.toFloat()).roundToInt()
+                    val range = exposure.exposureCompensationRange
+                    cam!!.cameraControl.setExposureCompensationIndex((priorIndex + plusOne).coerceIn(range.lower, range.upper))
+                    delay(350)
+                }
+                var stacker: NightStacker? = null
+                var firstJpeg: ByteArray? = null
+                var rotation = 0
+                for (i in 0 until NightStacker.FRAMES) {
+                    val (bytes, rot) = captureJpeg(ic)
+                    if (firstJpeg == null) { firstJpeg = bytes; rotation = rot }
+                    val frame = withContext(Dispatchers.Default) { NightStacker.decode(bytes) }
+                    val s = stacker ?: NightStacker(frame.width, frame.height).also { stacker = it }
+                    s.add(frame)
+                    frame.recycle()
+                    countdown.text = getString(R.string.night_hold) + " ${i + 1}/${NightStacker.FRAMES}"
+                }
+                CaptureTimings.captured(shot)
+                cam?.cameraControl?.setExposureCompensationIndex(priorIndex)
+                countdown.visibility = View.GONE
+                countdown.textSize = 96f
+                busy = false
+                shutterTick()
+                val stacked = stacker!!.result()
+                val (uri, thumb) = PhotoDeveloper.developStackedAndSave(
+                    applicationContext, stacked, firstJpeg!!, rotation, mirror, chosenLook
+                )
+                CaptureTimings.saved(shot, uri)
+                lastUri = uri
+                showThumb(thumb)
+            } catch (t: Throwable) {
+                Log.e(TAG, "Night capture failed", t)
+                cam?.cameraControl?.setExposureCompensationIndex(priorIndex)
+                countdown.visibility = View.GONE
+                countdown.textSize = 96f
+                busy = false
+                Toast.makeText(this@MainActivity, "Night photo failed", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private suspend fun captureJpeg(ic: ImageCapture): Pair<ByteArray, Int> =
+        kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+            ic.takePicture(cameraExecutor, object : ImageCapture.OnImageCapturedCallback() {
+                override fun onCaptureSuccess(image: ImageProxy) {
+                    val rot = image.imageInfo.rotationDegrees
+                    val bytes = try { jpegBytes(image) } finally { image.close() }
+                    cont.resumeWith(Result.success(bytes to rot))
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    cont.resumeWith(Result.failure(exception))
+                }
+            })
+        }
 
     /**
      * The tapped focus point in the saved photo's own coordinates. The viewfinder stays
@@ -1262,6 +1426,119 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (Updater.isDue(this)) checkForUpdate(showResult = false)
+        sensorManager?.let { sm ->
+            val g = sm.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY)
+                ?: sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)
+            g?.let { sm.registerListener(levelListener, it, android.hardware.SensorManager.SENSOR_DELAY_UI) }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        sensorManager?.unregisterListener(levelListener)
+    }
+
+    // ---------------------------------------------------------------- leveller
+
+    private var smoothPhi = Float.NaN
+
+    private val levelListener = object : android.hardware.SensorEventListener {
+        override fun onSensorChanged(e: android.hardware.SensorEvent) {
+            val x = e.values[0]; val y = e.values[1]; val z = e.values[2]
+            val g = kotlin.math.sqrt(x * x + y * y + z * z)
+            // Pointing at the sky or the floor: there is no horizon to level.
+            if (g < 1f || abs(z) / g > 0.85f) { level.setTilt(null); return }
+            val phi = Math.toDegrees(kotlin.math.atan2(x.toDouble(), y.toDouble())).toFloat()
+            smoothPhi = if (smoothPhi.isNaN() || abs(phi - smoothPhi) > 30f) phi else smoothPhi + 0.25f * (phi - smoothPhi)
+            val base = (Math.round(smoothPhi / 90f) * 90).toFloat()
+            val tilt = smoothPhi - base
+            level.setTilt(if (abs(tilt) <= 12f) tilt else null, base)
+        }
+        override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+    }
+
+    // ---------------------------------------------------------------- white balance
+
+    private val wbModes = listOf(
+        CameraMetadata.CONTROL_AWB_MODE_AUTO to "AWB",
+        CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT to "Sun",
+        CameraMetadata.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT to "Cloud",
+        CameraMetadata.CONTROL_AWB_MODE_SHADE to "Shade",
+        CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT to "Tung",
+        CameraMetadata.CONTROL_AWB_MODE_FLUORESCENT to "Fluor",
+    )
+
+    private fun wbLabel(m: Int) = wbModes.firstOrNull { it.first == m }?.second ?: "AWB"
+
+    private fun setupWhiteBalance() {
+        wbMode = prefs.getInt("wb", CameraMetadata.CONTROL_AWB_MODE_AUTO)
+        btnWb.text = wbLabel(wbMode)
+        btnWb.setOnClickListener {
+            if (wbPicker.visibility == View.VISIBLE) { wbPicker.visibility = View.GONE; return@setOnClickListener }
+            buildWbPicker()
+            lookPicker.visibility = View.GONE
+            wbPicker.visibility = View.VISIBLE
+        }
+    }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun buildWbPicker() {
+        wbPicker.removeAllViews()
+        val available = try {
+            camera?.let {
+                Camera2CameraInfo.from(it.cameraInfo)
+                    .getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
+            }?.toSet()
+        } catch (_: Throwable) { null }
+        for ((m, label) in wbModes) {
+            if (available != null && m !in available) continue
+            val selected = m == wbMode
+            wbPicker.addView(TextView(this).apply {
+                text = label
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                setTextColor(if (selected) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
+                background = if (selected)
+                    ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_chip_selected) else null
+                setOnClickListener {
+                    wbMode = m
+                    prefs.edit().putInt("wb", m).apply()
+                    btnWb.text = label
+                    btnWb.setTextColor(if (m == CameraMetadata.CONTROL_AWB_MODE_AUTO) getColor(R.color.fg) else getColor(R.color.accent))
+                    wbPicker.visibility = View.GONE
+                    useNeutralTonemap()
+                }
+            })
+        }
+    }
+
+    // ---------------------------------------------------------------- resolution
+
+    private fun hiResWanted() = prefs.getBoolean("hiRes", true)
+
+    private fun setupResolution() {
+        btnRes.setOnClickListener {
+            prefs.edit().putBoolean("hiRes", !hiResWanted()).apply()
+            pendingResToast = true
+            bindCamera()
+        }
+    }
+
+    private var pendingResToast = false
+
+    private fun updateResLabel() {
+        val size = imageCapture?.resolutionInfo?.resolution
+        btnRes.visibility = if (mode == Mode.PHOTO && size != null) View.VISIBLE else View.GONE
+        if (size == null) return
+        val mp = (size.width.toLong() * size.height / 1_000_000.0).roundToInt()
+        btnRes.text = "${mp}MP"
+        Log.i(TAG, "Photo size ${size.width}x${size.height} (hiRes wanted ${hiResWanted()})")
+        if (pendingResToast) {
+            pendingResToast = false
+            val note = if (hiResWanted() && activeLens() != null) " (lens styles use the standard size)" else ""
+            Toast.makeText(this, "Photos at ${size.width}×${size.height}, $mp MP$note", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun checkForUpdate(showResult: Boolean) {

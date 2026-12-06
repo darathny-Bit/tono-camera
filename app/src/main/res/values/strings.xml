@@ -25,4 +25,9 @@
     <string name="updates_close">Close</string>
     <string name="updates_up_to_date">Tono is up to date</string>
     <string name="updates_no_key">Add a GitHub key to turn on updates</string>
+    <string name="white_balance">White balance</string>
+    <string name="resolution">Photo resolution</string>
+    <string name="aperture">Aperture</string>
+    <string name="mode_night">Night</string>
+    <string name="night_hold">Hold still…</string>
 </resources>
