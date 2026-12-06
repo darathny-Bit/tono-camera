@@ -1182,8 +1182,11 @@ class MainActivity : AppCompatActivity() {
         val mirror = lensFacing == CameraSelector.LENS_FACING_FRONT
         val lensShot = currentLensShot()
         blink()
+        // The phone's own night mode also takes a few seconds: show the same steady guide.
+        val guideJob = if (mode == Mode.NIGHT) startNightGuideTimer() else null
         ic.takePicture(cameraExecutor, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
+                runOnUiThread { guideJob?.cancel(); endNightGuide() }
                 CaptureTimings.captured(shot)
                 val rotation = image.imageInfo.rotationDegrees
                 val bytes = try { jpegBytes(image) } finally { image.close() }
@@ -1208,6 +1211,7 @@ class MainActivity : AppCompatActivity() {
             override fun onError(exception: ImageCaptureException) {
                 Log.e(TAG, "Capture failed", exception)
                 runOnUiThread {
+                    guideJob?.cancel(); endNightGuide()
                     busy = false
                     Toast.makeText(this@MainActivity, "Capture failed", Toast.LENGTH_SHORT).show()
                 }
@@ -1330,11 +1334,7 @@ class MainActivity : AppCompatActivity() {
             countdown.text = getString(R.string.night_hold)
             countdown.visibility = View.VISIBLE
         } else {
-            nightGuide.secondsLeft = (NightMerge.HOLD_MS / 1000).toInt()
-            nightGuide.progress = 0f
-            nightGuide.label = getString(R.string.night_hold)
-            nightGuide.visibility = View.VISIBLE
-            level.visibility = View.INVISIBLE
+            showNightGuide()
         }
         var manualPlan: String? = null
         lifecycleScope.launch {
@@ -1401,6 +1401,30 @@ class MainActivity : AppCompatActivity() {
                 countdown.textSize = 96f
                 busy = false
                 Toast.makeText(this@MainActivity, if (rich) "Rich photo failed" else "Night photo failed", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun showNightGuide() {
+        nightGuide.secondsLeft = (NightMerge.HOLD_MS / 1000).toInt()
+        nightGuide.progress = 0f
+        nightGuide.label = getString(R.string.night_hold)
+        nightGuide.visibility = View.VISIBLE
+        nightGuide.bringToFront()
+        level.visibility = View.INVISIBLE
+    }
+
+    /** Countdown for captures whose length we don't control (the phone's night mode). */
+    private fun startNightGuideTimer() = run {
+        showNightGuide()
+        lifecycleScope.launch {
+            val start = android.os.SystemClock.elapsedRealtime()
+            while (true) {
+                val now = android.os.SystemClock.elapsedRealtime() - start
+                val left = ((NightMerge.HOLD_MS - now + 999) / 1000).coerceAtLeast(1)
+                nightGuide.secondsLeft = left.toInt()
+                nightGuide.progress = (now.toFloat() / NightMerge.HOLD_MS).coerceIn(0f, 0.97f)
+                delay(50)
             }
         }
     }
@@ -1893,6 +1917,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage(
                 getString(R.string.updates_body, Updater.currentVersionName(this)) +
                     "\n\nViewfinder: $lookStatus\nTone curve: $tonemapStatus\nFilm RAW: $rawStatus" +
+                    "\nNight: ${if (extensionsManager?.isExtensionAvailable(CameraSelector.DEFAULT_BACK_CAMERA, androidx.camera.extensions.ExtensionMode.NIGHT) == true) "phone night mode on main lens" else "Tono merge"}" +
                     "\nFull sensor: $maxResReport" +
                     "\nLens depth: ${DepthEstimator.status}\nLast lens photo: ${PhotoDeveloper.lastLensNote}"
             )
