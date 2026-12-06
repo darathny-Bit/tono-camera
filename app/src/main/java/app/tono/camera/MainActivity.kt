@@ -662,6 +662,7 @@ class MainActivity : AppCompatActivity() {
                     session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult,
                 ) {
                     focusDioptres = result.get(CaptureResult.LENS_FOCUS_DISTANCE)
+                    lastSettled = MaxResCapture.settledFrom(result)
                     val ts = result.get(CaptureResult.SENSOR_TIMESTAMP) ?: return
                     CaptureTimings.previewFrame(ts)
                 }
@@ -1100,6 +1101,10 @@ class MainActivity : AppCompatActivity() {
             takeNightStack(ic)
             return
         }
+        if (maxResActive()) {
+            takeMaxResPhoto()
+            return
+        }
         val film = look as? FilmLook
         if (film != null && ic.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG) {
             takeRawPhoto(ic, film)
@@ -1142,6 +1147,53 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    /**
+     * A full-sensor photo: hand the camera to MaxResCapture for one frame, then take it back.
+     * The viewfinder pauses for a moment, like the stock app's 50 MP mode.
+     */
+    private fun takeMaxResPhoto() {
+        val support = maxRes ?: return
+        val provider = cameraProvider ?: return
+        busy = true
+        val shot = CaptureTimings.shutterPressed()
+        val chosenLook = look
+        val settled = lastSettled
+        val neutral = tonemapStatus.startsWith("neutral")
+        val deviceDeg = when (currentRotation) {
+            Surface.ROTATION_270 -> 90; Surface.ROTATION_180 -> 180; Surface.ROTATION_90 -> 270; else -> 0
+        }
+        val rotation = (support.sensorOrientation + deviceDeg) % 360
+        blink()
+        countdown.textSize = 22f
+        countdown.text = "${(support.size.width.toLong() * support.size.height / 1_000_000.0).roundToInt()} MP…"
+        countdown.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            provider.unbindAll()
+            try {
+                val bytes = MaxResCapture.capture(applicationContext, support, settled, neutral)
+                CaptureTimings.captured(shot)
+                countdown.visibility = View.GONE
+                countdown.textSize = 96f
+                bindCamera()
+                busy = false
+                val (uri, thumb) = PhotoDeveloper.developAndSave(
+                    applicationContext, bytes, rotation, false, chosenLook, null
+                )
+                CaptureTimings.saved(shot, uri)
+                lastUri = uri
+                showThumb(thumb)
+            } catch (t: Throwable) {
+                Log.e(TAG, "Full-sensor capture failed", t)
+                maxResReport += " | last shot failed: ${t.message}"
+                countdown.visibility = View.GONE
+                countdown.textSize = 96f
+                bindCamera()
+                busy = false
+                Toast.makeText(this@MainActivity, "50 MP shot failed: ${t.message}", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     /** Night without the phone's own night mode: several frames, aligned and averaged. */
@@ -1526,9 +1578,36 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var pendingResToast = false
+    @Volatile private var lastSettled: MaxResCapture.Settled? = null
+    private var maxRes: MaxResCapture.Support? = null
+    private var maxResCheckedFor: String? = null
+    private var maxResReport = "not checked"
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun mainCameraId(): String? = try {
+        camera?.let { Camera2CameraInfo.from(it.cameraInfo).cameraId }
+    } catch (_: Throwable) { null }
+
+    /** Full-sensor shots: plain Photo mode, main back camera, no lens style or film RAW. */
+    private fun maxResActive(): Boolean =
+        mode == Mode.PHOTO && hiResWanted() && maxRes != null && activeLens() == null &&
+            lens == Lens.MAIN && lensFacing == CameraSelector.LENS_FACING_BACK &&
+            imageCapture?.outputFormat != ImageCapture.OUTPUT_FORMAT_RAW_JPEG
+
+    private fun checkMaxRes() {
+        if (lensFacing != CameraSelector.LENS_FACING_BACK || lens != Lens.MAIN) return
+        val id = mainCameraId() ?: return
+        if (id == maxResCheckedFor) return
+        maxResCheckedFor = id
+        maxRes = MaxResCapture.support(this, id)
+        maxResReport = MaxResCapture.describe(this, id) + " -> " +
+            (maxRes?.let { "${it.size.width}x${it.size.height} on camera ${it.cameraId}" } ?: "not available")
+        Log.i(TAG, "Full-sensor: $maxResReport")
+    }
 
     private fun updateResLabel() {
-        val size = imageCapture?.resolutionInfo?.resolution
+        checkMaxRes()
+        val size = if (maxResActive()) maxRes!!.size else imageCapture?.resolutionInfo?.resolution
         btnRes.visibility = if (mode == Mode.PHOTO && size != null) View.VISIBLE else View.GONE
         if (size == null) return
         val mp = (size.width.toLong() * size.height / 1_000_000.0).roundToInt()
@@ -1581,6 +1660,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage(
                 getString(R.string.updates_body, Updater.currentVersionName(this)) +
                     "\n\nViewfinder: $lookStatus\nTone curve: $tonemapStatus\nFilm RAW: $rawStatus" +
+                    "\nFull sensor: $maxResReport" +
                     "\nLens depth: ${DepthEstimator.status}\nLast lens photo: ${PhotoDeveloper.lastLensNote}"
             )
             .setView(box)
