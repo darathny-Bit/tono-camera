@@ -87,6 +87,16 @@ class ShutterButton @JvmOverloads constructor(
     var style: Style = Style.PHOTO
         set(value) { field = value; invalidate() }
 
+    /** Night capture progress, 0..1, drawn as a gold arc round the ring; negative hides it. */
+    var progress: Float = -1f
+        set(value) { field = value; invalidate() }
+    private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = dp(4f)
+    }
+    private val arcRect = RectF()
+
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = Color.WHITE
@@ -112,6 +122,11 @@ class ShutterButton @JvmOverloads constructor(
         val cy = height / 2f
         val outer = minOf(cx, cy) - ring.strokeWidth
         canvas.drawCircle(cx, cy, outer, ring)
+        if (progress >= 0f) {
+            arc.color = context.getColor(R.color.accent)
+            arcRect.set(cx - outer, cy - outer, cx + outer, cy + outer)
+            canvas.drawArc(arcRect, -90f, 360f * progress.coerceIn(0f, 1f), false, arc)
+        }
         val inner = (outer - dp(7f)) * pressScale
         when (style) {
             Style.PHOTO -> {

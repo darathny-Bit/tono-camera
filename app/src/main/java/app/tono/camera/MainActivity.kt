@@ -685,6 +685,16 @@ class MainActivity : AppCompatActivity() {
             if (wbMode != CameraMetadata.CONTROL_AWB_MODE_AUTO) {
                 options.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, wbMode)
             }
+            if (mode == Mode.NIGHT && !nightUsesExtension) {
+                // Allow the slowest frame rate the camera offers, so each frame can expose longer
+                // at a lower ISO: less noise going into the stack.
+                val ranges = Camera2CameraInfo.from(cam.cameraInfo)
+                    .getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+                ranges?.minWithOrNull(compareBy<android.util.Range<Int>>({ it.lower }, { it.upper }))?.let {
+                    options.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it)
+                    Log.i(TAG, "Night fps range $it")
+                }
+            }
             if (CameraMetadata.TONEMAP_MODE_PRESET_CURVE !in modes) {
                 tonemapStatus = "camera default (sRGB curve not offered)"
                 Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(options.build())
@@ -1216,7 +1226,7 @@ class MainActivity : AppCompatActivity() {
                     val plusOne = (1f / exposure.exposureCompensationStep.toFloat()).roundToInt()
                     val range = exposure.exposureCompensationRange
                     cam!!.cameraControl.setExposureCompensationIndex((priorIndex + plusOne).coerceIn(range.lower, range.upper))
-                    delay(350)
+                    delay(500)
                 }
                 var stacker: NightStacker? = null
                 var firstJpeg: ByteArray? = null
@@ -1228,15 +1238,18 @@ class MainActivity : AppCompatActivity() {
                     val s = stacker ?: NightStacker(frame.width, frame.height).also { stacker = it }
                     s.add(frame)
                     frame.recycle()
-                    countdown.text = getString(R.string.night_hold) + " ${i + 1}/${NightStacker.FRAMES}"
+                    countdown.text = getString(R.string.night_hold)
+                    shutter.progress = (i + 1f) / NightStacker.FRAMES
                 }
                 CaptureTimings.captured(shot)
                 cam?.cameraControl?.setExposureCompensationIndex(priorIndex)
+                countdown.text = "Processing…"
+                val stacked = stacker!!.result()
+                shutter.progress = -1f
                 countdown.visibility = View.GONE
                 countdown.textSize = 96f
                 busy = false
                 shutterTick()
-                val stacked = stacker!!.result()
                 val (uri, thumb) = PhotoDeveloper.developStackedAndSave(
                     applicationContext, stacked, firstJpeg!!, rotation, mirror, chosenLook
                 )
@@ -1245,6 +1258,7 @@ class MainActivity : AppCompatActivity() {
                 showThumb(thumb)
             } catch (t: Throwable) {
                 Log.e(TAG, "Night capture failed", t)
+                shutter.progress = -1f
                 cam?.cameraControl?.setExposureCompensationIndex(priorIndex)
                 countdown.visibility = View.GONE
                 countdown.textSize = 96f
