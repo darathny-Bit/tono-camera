@@ -97,6 +97,58 @@ object RawMerge {
         return s
     }
 
+    /**
+     * Per grey pixel weight for one aligned frame: tile weight times a motion check. The 3x3 mean
+     * absolute difference from the reference is compared with the difference expected from noise
+     * alone at that brightness (calibrated by the tile costs); pixels beyond it fade out, so moving
+     * leaves come from the reference frame only. Writes the weights into [pa] and adds them to [wsum].
+     */
+    private suspend fun pixelWeights(
+        rg: Grey, g: Grey, shiftX: IntArray, shiftY: IntArray, tw: Int, th: Int, wgt: FloatArray,
+        calib: Float, floor: Float, pa: FloatArray, pb: FloatArray, wsum: FloatArray,
+    ) = coroutineScope {
+        val w = rg.w; val h = rg.h
+        val tp = Tuning.night
+        val lo = tp.pixelLo; val hi = tp.pixelHi
+        val parts = Runtime.getRuntime().availableProcessors().coerceAtLeast(2) * 2
+        val rowsPer = (h + parts - 1) / parts
+        // |difference| per pixel, then a horizontal 3-tap sum.
+        (0 until parts).map { p -> async {
+            for (y in p * rowsPer until minOf(h, (p + 1) * rowsPer)) {
+                val ty = (y / TILE).coerceAtMost(th - 1)
+                for (x in 0 until w) {
+                    val t = ty * tw + (x / TILE).coerceAtMost(tw - 1)
+                    val sy = (y + shiftY[t]).coerceIn(0, h - 1); val sx = (x + shiftX[t]).coerceIn(0, w - 1)
+                    pa[y * w + x] = abs(g.v[sy * w + sx] - rg.v[y * w + x])
+                }
+                val o = y * w
+                for (x in 0 until w) pb[o + x] = pa[o + maxOf(x - 1, 0)] + pa[o + x] + pa[o + minOf(x + 1, w - 1)]
+            }
+        } }.awaitAll()
+        // Vertical 3-tap, compare with the expected noise difference, write the weight.
+        (0 until parts).map { p -> async {
+            for (y in p * rowsPer until minOf(h, (p + 1) * rowsPer)) {
+                val ty = (y / TILE).coerceAtMost(th - 1)
+                val ym = maxOf(y - 1, 0) * w; val yc = y * w; val yp = minOf(y + 1, h - 1) * w
+                for (x in 0 until w) {
+                    val t = ty * tw + (x / TILE).coerceAtMost(tw - 1)
+                    val tw0 = wgt[t]
+                    val i = yc + x
+                    if (tw0 == 0f) { pa[i] = 0f; continue }
+                    val mad = (pb[ym + x] + pb[i] + pb[yp + x]) / 9f
+                    val level = rg.v[i].coerceAtLeast(0f)
+                    val expected = calib * 1.6f * sqrt(level * 0.5f + floor * floor * 0.25f)
+                    val r = mad / expected.coerceAtLeast(1e-3f)
+                    val pw = ((hi - r) / (hi - lo)).coerceIn(0f, 1f)
+                    val v = tw0 * pw
+                    pa[i] = v
+                    wsum[i] += v
+                }
+            }
+        } }.awaitAll()
+        Unit
+    }
+
     suspend fun merge(files: List<File>, onProgress: (Float) -> Unit = {}): Pair<RawImage, Float> = withContext(Dispatchers.Default) {
         require(files.isNotEmpty())
         // 2. Reference: sharpest of the first three.
@@ -136,6 +188,13 @@ object RawMerge {
         }
         for (t in tileW.indices) tileW[t] = 1f
 
+        // Per grey pixel (2x2 Bayer block): summed weight of the other frames, and scratch for the motion check.
+        val gn = rg.w * rg.h
+        val tpm = Tuning.night
+        val pixelRobust = tpm.pixelRobust
+        val wsumG = if (pixelRobust) FloatArray(gn) else null
+        val pa = if (pixelRobust) FloatArray(gn) else null
+        val pb = if (pixelRobust) FloatArray(gn) else null
         val shiftX = IntArray(tw * th); val shiftY = IntArray(tw * th)
         val wgt = FloatArray(tw * th); val score = FloatArray(tw * th)
         val order = files.indices.filter { it != refIdx }
@@ -178,13 +237,18 @@ object RawMerge {
             }
             // Calibrate the noise scale on this frame: most tiles are static, so the median score is "noise".
             val sorted = score.copyOf().also { it.sort() }
-            val med = sorted[sorted.size / 2].coerceAtLeast(1e-3f)
+            // In a windy tree scene most tiles move and the median would be motion, so it is capped by
+            // a low quantile (static scenes: the two are close, nothing changes).
             val tp = Tuning.night
+            val low = sorted[(sorted.size * tp.ghostQuantile).toInt().coerceIn(0, sorted.size - 1)]
+            val med = minOf(sorted[sorted.size / 2], low * 1.5f).coerceAtLeast(1e-3f)
             for (t in wgt.indices) {
                 val rr = score[t] / (tp.ghostCostRatio * med)
                 wgt[t] = if (rr <= 1f) 1f else (1f / (rr * rr)).let { if (it < tp.ghostMinWeight) 0f else it }
                 tileW[t] += wgt[t]
             }
+            // Per-pixel motion check: leaves and branches that move inside a tile that otherwise matches.
+            if (pixelRobust) pixelWeights(rg, g, shiftX, shiftY, tw, th, wgt, med, floor, pa!!, pb!!, wsumG!!)
             // Accumulate: shift is in grey pixels = whole Bayer blocks (2 sensor pixels).
             coroutineScope {
                 val parts = Runtime.getRuntime().availableProcessors().coerceAtLeast(2) * 2
@@ -197,7 +261,7 @@ object RawMerge {
                             val o = y * w
                             for (x in 0 until w) {
                                 val t = ty * tw + ((x / 2) / TILE).coerceAtMost(tw - 1)
-                                val wt = wgt[t]
+                                val wt = if (pa != null) pa[((y shr 1).coerceAtMost(rg.h - 1)) * rg.w + (x shr 1).coerceAtMost(rg.w - 1)] else wgt[t]
                                 if (wt == 0f) continue
                                 var sx = x + 2 * shiftX[t]; var sy = y + 2 * shiftY[t]
                                 // Out of frame: step back in whole blocks so the colour stays the same.
@@ -221,11 +285,12 @@ object RawMerge {
             val o = y * w
             for (x in 0 until w) {
                 val t = ty * tw + ((x / 2) / TILE).coerceAtMost(tw - 1)
-                val v = sum[o + x] / tileW[t] * scale
+                val ws = if (wsumG != null) 1f + wsumG[((y shr 1).coerceAtMost(rg.h - 1)) * rg.w + (x shr 1).coerceAtMost(rg.w - 1)] else tileW[t]
+                val v = sum[o + x] / ws * scale
                 data[o + x] = v.coerceIn(0f, 65535f).toInt().toShort()
             }
         }
-        val effective = tileW.average().toFloat()
+        val effective = if (wsumG != null) 1f + wsumG.average().toFloat() else tileW.average().toFloat()
         Log.i(TAG, "effective frames ${"%.1f".format(effective)}, scale $scale")
         onProgress(1f)
         RawImage(
