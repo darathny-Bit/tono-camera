@@ -47,7 +47,7 @@ data class Look(
             warmth = 0.02, saturation = 0.93, chromaKnee = 0.30,
             bands = listOf(
                 HueBand(29.0, 30.0, 1.08, 3.0, 1.0),    // reds stay rich
-                HueBand(60.0, 25.0, 0.94, 0.0, 1.0),    // skin / orange
+                HueBand(60.0, 25.0, 0.90, 0.0, 1.0),    // skin / orange
                 HueBand(110.0, 30.0, 0.97, -3.0, 1.0),  // yellow
                 HueBand(145.0, 35.0, 0.92, -4.0, 0.98), // greens, a touch toward olive
                 HueBand(195.0, 30.0, 0.88, 5.0, 1.0),   // cyan toward blue
