@@ -41,40 +41,43 @@ data class Look(
     companion object {
         val NATURAL = Look(id = "natural", label = "Natural", identity = true)
 
-        /** Soft, film-like: gentle S-curve, lifted blacks, quiet greens, warm highlights. */
+        /**
+         * Classic: deep, dense shadows, soft warm highlight roll-off, quiet olive greens and
+         * natural skin. A rangefinder-print feel.
+         */
         val CLASSIC = Look(
             id = "classic", label = "Classic",
-            warmth = 0.02, saturation = 0.93, chromaKnee = 0.30,
+            warmth = 0.035, saturation = 0.93, chromaKnee = 0.30,
             bands = listOf(
-                HueBand(29.0, 30.0, 1.08, 3.0, 1.0),    // reds stay rich
-                HueBand(60.0, 25.0, 0.90, 0.0, 1.0),    // skin / orange
-                HueBand(110.0, 30.0, 0.97, -3.0, 1.0),  // yellow
-                HueBand(145.0, 35.0, 0.92, -4.0, 0.98), // greens, a touch toward olive
-                HueBand(195.0, 30.0, 0.88, 5.0, 1.0),   // cyan toward blue
-                HueBand(262.0, 30.0, 0.97, -2.0, 0.96), // deeper blues
-                HueBand(330.0, 35.0, 0.92, 0.0, 1.0),   // magenta
+                HueBand(29.0, 30.0, 1.08, 3.0, 1.0),     // reds stay rich
+                HueBand(60.0, 25.0, 0.90, 0.0, 1.0),     // skin / orange
+                HueBand(110.0, 30.0, 0.97, -4.0, 1.0),   // yellow
+                HueBand(145.0, 35.0, 0.88, -12.0, 0.97), // greens toward olive
+                HueBand(195.0, 30.0, 0.88, 5.0, 1.0),    // cyan toward blue
+                HueBand(262.0, 30.0, 0.97, -2.0, 0.95),  // deeper blues
+                HueBand(330.0, 35.0, 0.92, 0.0, 1.0),    // magenta
             ),
-            // Tone curve works on OKLab lightness; pivot keeps mid grey where it was.
-            contrast = 4.2, pivot = 0.6114, black = 0.14, white = 0.985,
-            shadowTint = -0.004 to -0.006, highlightTint = 0.002 to 0.005,
+            // Curve on OKLab lightness: true blacks, highlights rolled off below paper white.
+            contrast = 5.5, pivot = 0.5284, black = 0.0, white = 0.93,
+            shadowTint = -0.003 to -0.004, highlightTint = 0.003 to 0.008,
         )
 
-        /** Richer and punchier, but still with natural skin and calm greens. */
+        /** Vivid: richer colour and punch, deep shadows, warm but cleaner highlights. */
         val VIVID = Look(
             id = "vivid", label = "Vivid",
-            warmth = 0.01, saturation = 1.10, chromaKnee = 0.32,
+            warmth = 0.025, saturation = 1.10, chromaKnee = 0.32,
             bands = listOf(
                 HueBand(29.0, 30.0, 1.05, 2.0, 1.0),
-                HueBand(60.0, 25.0, 0.94, 0.0, 1.0),
+                HueBand(60.0, 25.0, 0.90, 0.0, 1.0),
                 HueBand(110.0, 30.0, 1.0, -2.0, 1.0),
-                HueBand(145.0, 35.0, 0.95, -4.0, 0.98),
+                HueBand(145.0, 35.0, 0.95, -6.0, 0.98),
                 HueBand(195.0, 30.0, 1.0, 3.0, 1.0),
                 HueBand(262.0, 30.0, 1.10, -2.0, 0.97),
                 HueBand(300.0, 30.0, 1.08, 0.0, 1.0),
                 HueBand(330.0, 35.0, 1.0, 0.0, 1.0),
             ),
-            contrast = 5.0, pivot = 0.5941, black = 0.12, white = 0.995,
-            shadowTint = -0.004 to -0.006, highlightTint = 0.001 to 0.003,
+            contrast = 5.0, pivot = 0.5649, black = 0.06, white = 0.97,
+            shadowTint = -0.004 to -0.006, highlightTint = 0.003 to 0.008,
         )
 
         /** Black and white with a slight red-filter response and deep contrast. */
