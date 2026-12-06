@@ -80,7 +80,7 @@ data class SuperResParams(
     val midFrames: Int = 6,
     /** Frames shifted more than this fraction of the width/height are left out. */
     val maxShiftFraction: Float = 0.03f,
-    val sharpenAmount: Float = 0.7f,
+    val sharpenAmount: Float = 0.6f,
     /** RAW super-res: Gaussian splat width (output px) and sharpening (RAW has no phone sharpening). */
     val rawSplatSigma: Float = 0.6f,
     val rawSharpenAmount: Float = 1.0f,
