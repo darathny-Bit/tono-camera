@@ -203,7 +203,7 @@ object SuperRes {
     }
 
     /** Gentle unsharp mask (radius 1 at the fine scale) to bring out the recovered detail. */
-    private suspend fun sharpen(bmp: Bitmap, amount: Float) = coroutineScope {
+    internal suspend fun sharpen(bmp: Bitmap, amount: Float) = coroutineScope {
         val w = bmp.width; val h = bmp.height
         val parts = Runtime.getRuntime().availableProcessors().coerceAtLeast(2) * 2
         val rowsPer = (h + parts - 1) / parts
