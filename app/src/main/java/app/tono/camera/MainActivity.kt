@@ -6,7 +6,10 @@ import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraMetadata
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.CaptureRequest
 import android.net.Uri
 import android.os.Bundle
@@ -33,6 +36,7 @@ import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
@@ -348,7 +352,9 @@ class MainActivity : AppCompatActivity() {
         else AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
         val selector = ResolutionSelector.Builder().setAspectRatioStrategy(ratio).build()
 
-        val preview = Preview.Builder().setResolutionSelector(selector).build()
+        val previewBuilder = Preview.Builder().setResolutionSelector(selector)
+        reportPreviewFrames(previewBuilder)
+        val preview = previewBuilder.build()
         preview.setSurfaceProvider(previewView.surfaceProvider)
 
         val targets = if (mode == Mode.VIDEO) CameraEffect.PREVIEW or CameraEffect.VIDEO_CAPTURE
@@ -366,7 +372,7 @@ class MainActivity : AppCompatActivity() {
         val group = UseCaseGroup.Builder().addUseCase(preview)
         if (mode == Mode.PHOTO) {
             val ic = ImageCapture.Builder()
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG) // falls back to minimize-latency
                 .setResolutionSelector(selector)
                 .setFlashMode(flashMode)
                 .setTargetRotation(currentRotation)
@@ -407,6 +413,20 @@ class MainActivity : AppCompatActivity() {
             if (mode == Mode.PHOTO && camera?.cameraInfo?.hasFlashUnit() == true) View.VISIBLE
             else View.INVISIBLE
         lockBadge.visibility = View.GONE
+    }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun reportPreviewFrames(builder: Preview.Builder) {
+        Camera2Interop.Extender(builder).setSessionCaptureCallback(
+            object : CameraCaptureSession.CaptureCallback() {
+                override fun onCaptureCompleted(
+                    session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult,
+                ) {
+                    val ts = result.get(CaptureResult.SENSOR_TIMESTAMP) ?: return
+                    CaptureTimings.previewFrame(ts)
+                }
+            }
+        )
     }
 
     /**
@@ -630,6 +650,8 @@ class MainActivity : AppCompatActivity() {
                 CaptureTimings.captured(shot)
                 val rotation = image.imageInfo.rotationDegrees
                 val bytes = try { jpegBytes(image) } finally { image.close() }
+                // Ready for the next shot while this one is developed and saved.
+                runOnUiThread { busy = false }
                 lifecycleScope.launch {
                     try {
                         val (uri, thumb) = PhotoDeveloper.developAndSave(
@@ -641,8 +663,6 @@ class MainActivity : AppCompatActivity() {
                     } catch (t: Throwable) {
                         Log.e(TAG, "Save failed", t)
                         Toast.makeText(this@MainActivity, "Couldn't save photo", Toast.LENGTH_SHORT).show()
-                    } finally {
-                        busy = false
                     }
                 }
             }

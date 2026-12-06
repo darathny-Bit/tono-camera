@@ -17,13 +17,8 @@ object CaptureTimings {
         fun onShutter(id: Long, atMs: Long) {}
         fun onCaptured(id: Long, atMs: Long) {}
         fun onSaved(id: Long, atMs: Long, uri: Uri) {}
-        /** Once per viewfinder frame, SystemClock.elapsedRealtimeNanos(). Used by the speed tests. */
+        /** Once per preview frame; sensor timestamp in ns (SENSOR_TIMESTAMP). */
         fun onPreviewFrame(timestampNs: Long) {}
-    }
-
-    /** Call once per viewfinder frame. Cheap when no test is listening. */
-    fun previewFrame() {
-        listener?.onPreviewFrame(android.os.SystemClock.elapsedRealtimeNanos())
     }
 
     @Volatile var listener: Listener? = null
@@ -46,6 +41,10 @@ object CaptureTimings {
         val now = SystemClock.elapsedRealtime()
         Log.i(TAG, "saved id=${shot.id} t=$now dt=${now - shot.shutterMs} uri=$uri")
         listener?.onSaved(shot.id, now, uri)
+    }
+
+    fun previewFrame(timestampNs: Long) {
+        listener?.onPreviewFrame(timestampNs)
     }
 
     private const val TAG = "TonoTiming"
