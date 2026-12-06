@@ -65,7 +65,7 @@ class ColourStepOnPhoneTest {
      */
     @Test fun looksVisiblyChangeTheSavedPhoto() = runBlocking {
         val jpeg = testJpeg(1600, 1200)
-        fun developed(look: Look): IntArray {
+        suspend fun developed(look: Look): IntArray {
             val (uri, thumb) = PhotoDeveloper.developAndSave(context, jpeg, 0, false, look)
             thumb.recycle()
             val bmp = context.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it) }
