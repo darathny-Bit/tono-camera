@@ -150,9 +150,8 @@ class AdaptiveColourTest {
             // The full Classic checks on the blend this scene gets
             val r = ColourEvaluator.evaluate(LookSpec.AUTO, blended(w))
             if (!r.passed) line("$name: Auto blend vs the strict Classic checks (info): " + r.failures.joinToString("; "))
-            // The variants are meant to lean a little past Classic (deeper shadows, calmer greens), so the
-            // per-scene blends get a slightly wider band than Classic itself, but no further.
-            val loose = LookSpec.AUTO.copy(maxMeanDeltaE = 3.5, blackDrop = 5.0..12.5, chromaGainRange = 0.74..0.94)
+            // Every per-scene blend must stay inside Classic's own limits.
+            val loose = LookSpec.AUTO
             val rl = ColourEvaluator.evaluate(loose, blended(w))
             if (!rl.passed) problems += "$name: " + rl.failures.joinToString("; ")
             val worstOther = maxOf(scores.getValue("Classic"), scores.getValue("Vivid"))
