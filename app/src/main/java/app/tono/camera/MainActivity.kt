@@ -120,6 +120,8 @@ class MainActivity : AppCompatActivity() {
     private var timerSeconds = 0
     private var lastUri: Uri? = null
     private var busy = false
+    private var pendingUpdate: Updater.State.Ready? = null
+    private lateinit var updateBanner: TextView
 
     private val prefs by lazy { getSharedPreferences("tono", MODE_PRIVATE) }
     private val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -157,6 +159,7 @@ class MainActivity : AppCompatActivity() {
         setupExposure()
         setupBottom()
         setupOrientation()
+        setupUpdates()
         loadLatestThumbnail()
 
         if (hasCamera()) startCamera()
@@ -184,6 +187,7 @@ class MainActivity : AppCompatActivity() {
         recTime = findViewById(R.id.recTime)
         lockBadge = findViewById(R.id.lockBadge)
         shutterBlink = findViewById(R.id.shutterBlink)
+        updateBanner = findViewById(R.id.updateBanner)
         previewView.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         previewView.scaleType = PreviewView.ScaleType.FILL_CENTER
     }
@@ -832,6 +836,95 @@ class MainActivity : AppCompatActivity() {
         }
         listOf<View>(btnFlash, btnTimer, findViewById(R.id.btnGrid), thumbnail, zoomChips)
             .forEach { it.animate().rotation(if (it === zoomChips) 0f else deg).setDuration(250).start() }
+    }
+
+    // ---------------------------------------------------------------- updates
+
+    private fun setupUpdates() {
+        findViewById<View>(R.id.btnSettings).setOnClickListener { showUpdateDialog() }
+        updateBanner.setOnClickListener {
+            val ready = pendingUpdate ?: return@setOnClickListener
+            if (recording != null) return@setOnClickListener
+            installUpdate(ready)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (Updater.isDue(this)) checkForUpdate(showResult = false)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Install while you're away so it never interrupts a shot.
+        val ready = pendingUpdate
+        if (ready != null && recording == null && !isChangingConfigurations &&
+            Updater.canUpdateSilently(this)
+        ) installUpdate(ready)
+    }
+
+    private fun installUpdate(ready: Updater.State.Ready) {
+        val app = applicationContext
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                Updater.install(app, ready.apk)
+            } catch (t: Throwable) {
+                Log.e(TAG, "Install failed", t)
+            }
+        }
+    }
+
+    private fun checkForUpdate(showResult: Boolean) {
+        lifecycleScope.launch {
+            val state = Updater.checkAndDownload(applicationContext)
+            pendingUpdate = state as? Updater.State.Ready
+            val ready = pendingUpdate
+            if (ready != null) {
+                updateBanner.text = getString(R.string.update_ready, ready.release.number.toInt())
+                updateBanner.visibility = View.VISIBLE
+            } else {
+                updateBanner.visibility = View.GONE
+            }
+            if (showResult) {
+                val msg = when (state) {
+                    is Updater.State.Ready -> getString(R.string.update_ready, state.release.number.toInt())
+                    is Updater.State.UpToDate -> getString(R.string.updates_up_to_date)
+                    is Updater.State.NoToken -> getString(R.string.updates_no_key)
+                    is Updater.State.Failed -> state.message
+                    else -> null
+                }
+                msg?.let { Toast.makeText(this@MainActivity, it, Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
+    private fun showUpdateDialog() {
+        val input = android.widget.EditText(this).apply {
+            hint = getString(R.string.updates_hint)
+            setSingleLine()
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            Updater.token(this@MainActivity)?.let { setText(it) }
+        }
+        val box = android.widget.FrameLayout(this).apply {
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(input)
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.updates_title)
+            .setMessage(getString(R.string.updates_body, Updater.currentVersionName(this)))
+            .setView(box)
+            .setPositiveButton(R.string.updates_save) { _, _ ->
+                Updater.setToken(this, input.text.toString())
+                checkForUpdate(showResult = true)
+            }
+            .setNeutralButton(R.string.updates_create_key) { _, _ ->
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.TOKEN_HELP_URL)))
+                } catch (_: Exception) {}
+            }
+            .setNegativeButton(R.string.updates_close, null)
+            .show()
     }
 
     // ---------------------------------------------------------------- keys
