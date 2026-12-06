@@ -20,21 +20,21 @@ object AdaptiveColour {
         C,
         C.copy(
             id = "auto-portrait", label = "Portrait",
-            contrast = 5.0, black = 0.015, warmth = 0.025,
-            bands = C.bands.map { if (it.centerDeg == 60.0) it.copy(sat = 0.86, light = 1.0) else it },
+            contrast = 5.2, black = 0.018, warmth = 0.022,
+            bands = C.bands.map { if (it.centerDeg == 60.0) it.copy(sat = 0.88, light = 0.98) else it },
         ),
         C.copy(
             id = "auto-land", label = "Landscape",
-            contrast = 6.0,
+            contrast = 5.8,
             bands = C.bands.map {
                 when (it.centerDeg) {
-                    145.0 -> it.copy(sat = 0.82, hueShiftDeg = -9.0)
+                    145.0 -> it.copy(sat = 0.85, hueShiftDeg = -8.0)
                     262.0 -> it.copy(sat = 1.02, light = 0.92)
                     else -> it
                 }
             },
         ),
-        C.copy(id = "auto-low", label = "Low-key", saturation = 0.9, contrast = 6.2, black = 0.03, warmth = 0.03),
+        C.copy(id = "auto-low", label = "Low-key", saturation = 0.93, contrast = 5.9, black = 0.025, warmth = 0.028),
     )
 
     private val MU = floatArrayOf(0.13854f, 0.17100f, 0.06803f, 0.09003f, 0.07427f, 0.04645f, 0.10891f, 0.10988f, 0.04707f, 0.04913f, 0.04845f, 0.04824f, 0.36927f, 0.22378f, 0.36775f, 0.48423f, 0.09813f, 0.27012f, 0.15475f, 0.13142f)
