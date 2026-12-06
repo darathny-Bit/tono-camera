@@ -1333,7 +1333,7 @@ class MainActivity : AppCompatActivity() {
                         val big = mosaic.width.toLong() * mosaic.height > 30_000_000L
                         val dev = RawStackDeveloper.develop(mosaic, softHighlights = false, chroma = !big)
                         progress(0.9f)
-                        SuperRes.sharpen(dev, Tuning.superRes.sharpenAmount)
+                        SuperRes.sharpen(dev, Tuning.superRes.rawSharpenAmount)
                         merged = dev
                         stackStatus = "RAW super-res ${dev.width}x${dev.height} from ${dngs.size} frames"
                     } catch (t: Throwable) {
