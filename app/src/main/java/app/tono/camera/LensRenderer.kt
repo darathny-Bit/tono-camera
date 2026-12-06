@@ -30,7 +30,10 @@ object LensRenderer {
     /** Largest blur radius drawn, as a fraction of the long side (a 5.6% wide disc). */
     const val MAX_RADIUS_FRACTION = 0.028
 
-    private const val LAYERS = 14
+    private const val LAYERS = 24
+
+    /** Where the blur reaches half its thin-lens size, in units of the in-focus band. */
+    private const val ROLL_OFF = 1.6f
     private const val RIM_INNER = 0.8f
 
     /** Relative inverse depth: larger = nearer, 0 = infinitely far. Any scale. */
@@ -185,7 +188,7 @@ object LensRenderer {
 
         // Blur radius of every pixel, in working pixels.
         val maxR = (MAX_RADIUS_FRACTION * longSide).toFloat()
-        val perDioptre = (0.5 * longSide * style.blurFraction(shot.aperture, 1.0, 0.0)).toFloat()
+        val perDioptre = (0.5 * longSide * style.blurFraction(style.blurAperture(shot.aperture), 1.0, 0.0)).toFloat()
         val corner = (style.cornerSoftness * style.openness(shot.aperture) * longSide).toFloat()
         val radius = FloatArray(n)
         val layer = ByteArray(n)
@@ -198,10 +201,12 @@ object LensRenderer {
         parallelRows(h) { y0, y1 ->
             for (y in y0 until y1) for (x in 0 until w) {
                 val i = y * w + x
-                // Inside the dead zone nothing blurs; well outside it the blur is the full
-                // thin-lens size, with a smooth hand-over between.
+                // A real lens blurs in proportion to the distance from the focus plane. Depth
+                // maps wobble across one subject, so the blur is held back near the plane and
+                // eases up to the full thin-lens size, with no step anywhere along the way.
                 val dd = abs(plan.dioptresPerUnit * (disp[i] - plan.focusDepth))
-                var r = dd * perDioptre * smooth(plan.deadZoneDioptres, 2.5f * plan.deadZoneDioptres, dd)
+                val knee = ROLL_OFF * plan.deadZoneDioptres
+                var r = dd * perDioptre * (dd * dd / (dd * dd + knee * knee))
                 if (corner > 0f) {
                     val rho2 = ((x - cx) * (x - cx) + (y - cy) * (y - cy)) * invHalfDiag2
                     r = hypot(r, corner * rho2)
@@ -316,8 +321,9 @@ object LensRenderer {
         // Stripes of source rows; even stripes never write into each other's rows, nor do odd.
         val stripeH = 2 * maxR + 2
         val stripes = (h + stripeH - 1) / stripeH
-        val catEye = (style.catEye * style.openness(shot.aperture, 1.5)).toFloat()
-        val rim = style.rim.toFloat()
+        // Disc shape follows the aperture the blur is drawn at: rounder, more even discs when gentle.
+        val catEye = (style.catEye * style.blurOpenness(shot.aperture, 1.5)).toFloat()
+        val rim = (if (style.rim > 0) style.rim * style.blurOpenness(shot.aperture) else style.rim).toFloat()
         val cx = (w - 1) * 0.5f; val cy = (h - 1) * 0.5f
         val invHalfDiag = 1f / sqrt(cx * cx + cy * cy)
 
@@ -330,9 +336,9 @@ object LensRenderer {
         for (li in 0 until LAYERS) {
             val lb8 = li.toByte()
             val background = li < focusLayer
-            // Bright edge behind the focus plane, soft edge in front of it, as spherical
-            // aberration draws it.
-            val e = if (background) rim else -0.5f * rim
+            // A soft-edged style is soft everywhere. A bright-ringed one has its ring behind the
+            // focus plane and a soft edge in front of it, as spherical aberration draws it.
+            val e = if (rim <= 0f || background) rim else -0.5f * rim
             var any = false
             for (phase in 0..1) {
                 val list = (phase until stripes step 2).filter { present[it][li] }
@@ -347,7 +353,7 @@ object LensRenderer {
                             val i = y * w + x
                             if (layer[i] != lb8) continue
                             val r = radius[i]
-                            val sharp = 1f - smooth(0.35f, 1.1f, r)
+                            val sharp = 1f - smooth(0.3f, 1.6f, r)
                             if (r < 0.5f) {
                                 val j = y * stride + x
                                 aR[j] += lr[i]; aR[j + 1] -= lr[i]
