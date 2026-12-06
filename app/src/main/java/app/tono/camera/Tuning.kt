@@ -63,7 +63,7 @@ data class NightParams(
     val fusionSpatial: Float = 400f,
     val fusionRange: Float = 0.25f,
     /** Night only: run the neural denoiser when the merged picture's noise (sigma, 0..255) is at least this. */
-    val neuralSigma: Float = 1e9f,
+    val neuralSigma: Float = 4f,
     /** Strength of the usual filters after the neural pass (1 = unchanged). */
     val neuralFilterScale: Float = 1.0f,
     // Sharpen
