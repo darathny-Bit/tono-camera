@@ -417,11 +417,13 @@ class MainActivity : AppCompatActivity() {
         }
         newEffect?.let { group.addEffect(it) }
 
-        if (lensFacing == CameraSelector.LENS_FACING_BACK) findUltraWide(provider)
-        val uw = ultraWideInfo
-        if (lensFacing != CameraSelector.LENS_FACING_BACK || uw == null) onUltraWide = false
-        val cameraSelector = if (onUltraWide && uw != null) uw.cameraSelector
-        else CameraSelector.Builder().requireLensFacing(lensFacing).build()
+        if (lensFacing == CameraSelector.LENS_FACING_BACK) findLenses(provider)
+        if (lensFacing != CameraSelector.LENS_FACING_BACK) lens = Lens.MAIN
+        val cameraSelector = when (lens) {
+            Lens.WIDE -> wideInfo?.cameraSelector
+            Lens.TELE -> teleInfo?.cameraSelector
+            Lens.MAIN -> null
+        } ?: CameraSelector.Builder().requireLensFacing(lensFacing).build()
         camera = try {
             provider.bindToLifecycle(this, cameraSelector, group.build())
         } catch (t: Throwable) {
@@ -491,60 +493,67 @@ class MainActivity : AppCompatActivity() {
     // ---------------------------------------------------------------- zoom
 
     /**
-     * Pixels reach the ultrawide either through the main (logical) camera's zoom range going
-     * below 1x, or as a separate back camera. We support both: chips are "effective" zoom
-     * values relative to the main camera, like the stock app.
+     * Pixels reach the ultrawide and telephoto either through the main (logical) camera's zoom
+     * range, or as separate back cameras. We support both: chips are "effective" zoom values
+     * relative to the main camera's 1x, like the stock app.
      */
-    private var ultraWideInfo: androidx.camera.core.CameraInfo? = null
-    private var onUltraWide = false
+    private enum class Lens { MAIN, WIDE, TELE }
+
+    private var wideInfo: androidx.camera.core.CameraInfo? = null
+    private var teleInfo: androidx.camera.core.CameraInfo? = null
+    private var lensesScanned = false
+    private var lens = Lens.MAIN
     private var pendingZoom: Float? = null
     private var mainMinZoom = 1f
+    private var mainMaxZoom = 1f
+
+    private fun lensBase(l: Lens): Float = when (l) {
+        Lens.MAIN -> 1f
+        Lens.WIDE -> (wideInfo?.intrinsicZoomRatio ?: 0.5f).coerceAtMost(0.95f)
+        Lens.TELE -> (teleInfo?.intrinsicZoomRatio ?: 5f).coerceAtLeast(1.5f)
+    }
 
     /** Multiplier from this camera's zoom ratio to the main camera's 1x. */
-    private fun zoomBase(): Float =
-        if (onUltraWide) (ultraWideInfo?.intrinsicZoomRatio ?: 0.5f).coerceAtMost(0.95f) else 1f
+    private fun zoomBase(): Float = lensBase(lens)
 
-    private fun findUltraWide(provider: ProcessCameraProvider) {
-        if (ultraWideInfo != null) return
+    private fun findLenses(provider: ProcessCameraProvider) {
+        if (lensesScanned) return
+        lensesScanned = true
         try {
-            ultraWideInfo = provider.availableCameraInfos
-                .filter { it.lensFacing == CameraSelector.LENS_FACING_BACK && it.intrinsicZoomRatio < 0.9f }
-                .minByOrNull { it.intrinsicZoomRatio }
-            Log.i(TAG, "Separate ultrawide: ${ultraWideInfo?.intrinsicZoomRatio}")
+            val backs = provider.availableCameraInfos.filter { it.lensFacing == CameraSelector.LENS_FACING_BACK }
+            wideInfo = backs.filter { it.intrinsicZoomRatio < 0.9f }.minByOrNull { it.intrinsicZoomRatio }
+            teleInfo = backs.filter { it.intrinsicZoomRatio > 1.8f }.maxByOrNull { it.intrinsicZoomRatio }
+            Log.i(TAG, "Back cameras: ${backs.map { it.intrinsicZoomRatio }}")
         } catch (t: Throwable) {
-            Log.w(TAG, "Could not look for an ultrawide", t)
+            Log.w(TAG, "Could not list cameras", t)
+        }
+    }
+
+    /** Which lens should serve this effective zoom. Main covers it when its own range does. */
+    private fun lensFor(effective: Float): Lens {
+        if (lensFacing != CameraSelector.LENS_FACING_BACK) return Lens.MAIN
+        val wide = wideInfo
+        val tele = teleInfo
+        return when {
+            effective < 0.99f && mainMinZoom >= 0.95f && wide != null -> Lens.WIDE
+            tele != null && effective >= lensBase(Lens.TELE) - 0.05f &&
+                (mainMaxZoom < lensBase(Lens.TELE) - 0.05f || lens == Lens.TELE) -> Lens.TELE
+            else -> Lens.MAIN
         }
     }
 
     private fun goToZoom(effective: Float) {
         val cam = camera ?: return
-        val uw = ultraWideInfo
-        val back = lensFacing == CameraSelector.LENS_FACING_BACK
-        when {
-            // Logical camera handles it, or no separate ultrawide to switch to.
-            back && !onUltraWide && (effective >= 0.99f || mainMinZoom < 0.95f || uw == null) -> {
-                val z = cam.cameraInfo.zoomState.value
-                val r = if (z != null) effective.coerceIn(z.minZoomRatio, z.maxZoomRatio) else effective
-                cam.cameraControl.setZoomRatio(r)
-            }
-            back && !onUltraWide && uw != null -> {
-                onUltraWide = true
-                pendingZoom = effective / zoomBase()
-                bindCamera()
-            }
-            back && onUltraWide && effective >= 0.99f -> {
-                onUltraWide = false
-                pendingZoom = effective
-                bindCamera()
-            }
-            else -> {
-                val z = cam.cameraInfo.zoomState.value
-                val r = effective / zoomBase()
-                cam.cameraControl.setZoomRatio(
-                    if (z != null) r.coerceIn(z.minZoomRatio, z.maxZoomRatio) else r
-                )
-            }
+        val target = lensFor(effective)
+        if (target != lens) {
+            lens = target
+            pendingZoom = effective / lensBase(target)
+            bindCamera()
+            return
         }
+        val z = cam.cameraInfo.zoomState.value
+        val r = effective / zoomBase()
+        cam.cameraControl.setZoomRatio(if (z != null) r.coerceIn(z.minZoomRatio, z.maxZoomRatio) else r)
     }
 
     private fun setupZoomChips() {
@@ -553,17 +562,25 @@ class MainActivity : AppCompatActivity() {
         val state = cam.cameraInfo.zoomState.value
         val min = state?.minZoomRatio ?: 1f
         val max = state?.maxZoomRatio ?: 1f
-        if (!onUltraWide) mainMinZoom = min
+        if (lens == Lens.MAIN) { mainMinZoom = min; mainMaxZoom = max }
         val back = lensFacing == CameraSelector.LENS_FACING_BACK
         val wideStop: Float? = when {
             !back -> null
-            !onUltraWide && min < 0.95f -> min
-            ultraWideInfo != null -> ultraWideInfo!!.intrinsicZoomRatio.coerceAtMost(0.95f)
+            mainMinZoom < 0.95f -> mainMinZoom
+            wideInfo != null -> lensBase(Lens.WIDE)
             else -> null
         }
-        val maxEffective = if (onUltraWide) 8f else max * zoomBase()
-        val stops = listOfNotNull(wideStop, 1f, 2f.takeIf { it <= maxEffective + 0.01f })
-        Log.i(TAG, "Zoom range $min..$max ultrawide=$onUltraWide stops=$stops")
+        val teleStop: Float? = when {
+            !back -> null
+            teleInfo != null -> lensBase(Lens.TELE)
+            mainMaxZoom >= 4.95f -> 5f
+            else -> null
+        }
+        val maxEffective = maxOf(mainMaxZoom, teleStop ?: 0f, max * zoomBase())
+        val stops = listOfNotNull(
+            wideStop, 1f, 2f.takeIf { it <= maxEffective + 0.01f }, teleStop,
+        ).distinct().sorted()
+        Log.i(TAG, "Zoom range $min..$max lens=$lens stops=$stops")
         for (stop in stops) {
             val tv = TextView(this).apply {
                 tag = stop
@@ -628,15 +645,14 @@ class MainActivity : AppCompatActivity() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 val cam = camera ?: return false
                 val z = cam.cameraInfo.zoomState.value ?: return false
-                val base = zoomBase()
-                val effective = z.zoomRatio * base * detector.scaleFactor
-                val uw = ultraWideInfo
-                if (lensFacing == CameraSelector.LENS_FACING_BACK && uw != null && mainMinZoom >= 0.95f) {
-                    // Hop between the separate ultrawide and the main camera at 1x.
-                    if (!onUltraWide && effective < 0.97f) { goToZoom(uw.intrinsicZoomRatio.coerceAtMost(0.95f)); return true }
-                    if (onUltraWide && effective >= 1.0f) { goToZoom(1f); return true }
+                val effective = z.zoomRatio * zoomBase() * detector.scaleFactor
+                val target = lensFor(effective)
+                if (target != lens) {
+                    // Hop lenses at their natural zoom, then keep pinching from there.
+                    goToZoom(if (target == Lens.MAIN) (if (lens == Lens.WIDE) 1f else lensBase(Lens.TELE) * 0.98f) else effective)
+                    return true
                 }
-                val next = (effective / base).coerceIn(z.minZoomRatio, z.maxZoomRatio)
+                val next = (effective / zoomBase()).coerceIn(z.minZoomRatio, z.maxZoomRatio)
                 cam.cameraControl.setZoomRatio(next)
                 return true
             }
@@ -734,6 +750,7 @@ class MainActivity : AppCompatActivity() {
             lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK)
                 CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
             it.animate().rotationBy(180f).setDuration(250).start()
+            lens = Lens.MAIN
             bindCamera()
         }
         thumbnail.setOnClickListener { openLast() }
@@ -804,9 +821,28 @@ class MainActivity : AppCompatActivity() {
         return ByteArray(buffer.remaining()).also { buffer.get(it) }
     }
 
+    /** Pixel-style shutter feedback: a firm click you feel and a quick black flicker. */
     private fun blink() {
-        shutterBlink.alpha = 0.85f
-        shutterBlink.animate().alpha(0f).setDuration(180).start()
+        shutterTick()
+        shutterBlink.animate().cancel()
+        shutterBlink.alpha = 1f
+        shutterBlink.animate().alpha(0f).setStartDelay(40).setDuration(160).start()
+        shutter.animate().scaleX(0.9f).scaleY(0.9f).setDuration(70).withEndAction {
+            shutter.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+        }.start()
+    }
+
+    private fun shutterTick() {
+        try {
+            val vibrator = if (android.os.Build.VERSION.SDK_INT >= 31)
+                getSystemService(android.os.VibratorManager::class.java).defaultVibrator
+            else @Suppress("DEPRECATION") getSystemService(android.os.Vibrator::class.java)
+            vibrator?.vibrate(
+                android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_HEAVY_CLICK)
+            )
+        } catch (_: Throwable) {
+            shutter.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -832,11 +868,13 @@ class MainActivity : AppCompatActivity() {
         recording = pending.start(ContextCompat.getMainExecutor(this)) { event ->
             when (event) {
                 is VideoRecordEvent.Start -> {
+                    shutterTick()
                     shutter.style = ShutterButton.Style.RECORDING
                     recTime.visibility = View.VISIBLE
                     startRecordTicker()
                 }
                 is VideoRecordEvent.Finalize -> {
+                    shutterTick()
                     shutter.style = ShutterButton.Style.VIDEO
                     recTime.visibility = View.GONE
                     recordTicker?.cancel()
