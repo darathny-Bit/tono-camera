@@ -124,6 +124,9 @@ void main() {
             check(EGL14.eglMakeCurrent(display, surface, surface, context)) { "makeCurrent" }
             val glVer = GLES20.glGetString(GLES20.GL_VERSION) ?: ""
             check(glVer.contains("OpenGL ES 3.") && !glVer.contains("OpenGL ES 3.0")) { "needs ES 3.1+, got $glVer" }
+            val renderer = GLES20.glGetString(GLES20.GL_RENDERER) ?: ""
+            // Software GL (emulators) is far slower than the CPU code.
+            check(listOf("SwiftShader", "llvmpipe", "Software", "Emulator").none { renderer.contains(it, ignoreCase = true) }) { "software renderer $renderer" }
             val v = IntArray(1)
             GLES20.glGetIntegerv(GLES31.GL_MAX_SHADER_STORAGE_BLOCK_SIZE, v, 0)
             maxBlock = v[0].toLong() and 0xFFFFFFFFL

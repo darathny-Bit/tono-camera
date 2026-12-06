@@ -414,7 +414,18 @@ class RawDeveloper(
         }
     }
 
+    /** Shoulder + sRGB encoding as a table over 0..ENC_MAX (12 steps per 1/1000): pow() per pixel was slow. */
+    private val encLut: ByteArray by lazy {
+        ByteArray(ENC_STEPS + 1) { i -> encDirect(i.toFloat() / ENC_STEPS * ENC_MAX).toByte() }
+    }
+
     private fun enc(v: Float): Int {
+        if (v <= 0f) return 0
+        if (v >= ENC_MAX) return encDirect(v)
+        return encLut[(v * (ENC_STEPS / ENC_MAX)).toInt()].toInt() and 0xFF
+    }
+
+    private fun encDirect(v: Float): Int {
         val s = shoulder(v.toDouble().coerceAtLeast(0.0))
         val c = if (s <= 0.0031308) 12.92 * s else 1.055 * s.pow(1 / 2.4) - 0.055
         return (c * 255 + 0.5).toInt().coerceIn(0, 255)
@@ -422,6 +433,8 @@ class RawDeveloper(
 
     companion object {
         private val DIAG = arrayOf(-1 to -1, 1 to -1, -1 to 1, 1 to 1)
+        private const val ENC_MAX = 8f
+        private const val ENC_STEPS = 96_000
         private const val LIN = 16384f
 
         /** Mean log of display-linear luminance over the centre of an sRGB ARGB image, for exposure matching. */
