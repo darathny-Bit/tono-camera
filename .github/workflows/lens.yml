@@ -1,0 +1,29 @@
+name: Lens style benchmark
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lens:
+    name: Lens styles (JVM)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Lens tests
+        run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.lens.*'
+      - name: Show report
+        if: always()
+        run: cat app/build/reports/lens/lens-report.md >> "$GITHUB_STEP_SUMMARY" || echo "No lens report" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lens-report
+          path: app/build/reports/lens/

@@ -10,6 +10,8 @@
     <string name="grid">Grid</string>
     <string name="look">Colour look</string>
     <string name="look_film">Film</string>
+    <string name="lens_off">Lens off</string>
+    <string name="lens_no_depth">Lens blur isn\'t working on this phone yet; photo saved with the lens\'s framing, corners and glow only. Details under the sliders icon.</string>
     <string name="brightness">Brightness</string>
     <string name="locked">AE/AF locked</string>
     <string name="need_camera">Tono needs camera access to take photos.</string>

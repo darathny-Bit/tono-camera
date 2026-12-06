@@ -97,6 +97,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var exposureSeek: SeekBar
     private lateinit var modeCarousel: LinearLayout
     private lateinit var lookPicker: LinearLayout
+    private lateinit var lensBar: LinearLayout
+    private lateinit var lensVignette: LensVignetteView
     private lateinit var btnLook: TextView
     private lateinit var btnFlash: ImageButton
     private lateinit var btnTimer: ImageButton
@@ -116,6 +118,12 @@ class MainActivity : AppCompatActivity() {
     private var mode = Mode.PHOTO
     private var lensFacing = CameraSelector.LENS_FACING_BACK
     private var look: ColourLook = Look.CLASSIC
+    private var lensStyle: LensStyle? = null
+    private var lensAperture = 0.0
+    /** Last tap-to-focus point, 0..1 across and down the viewfinder, and when it was set. */
+    private var focusPoint: Triple<Float, Float, Long>? = null
+    private var focusLocked = false
+    @Volatile private var focusDioptres: Float? = null
     private val recipes by lazy { RecipeStore(this) }
     private var flashMode = ImageCapture.FLASH_MODE_AUTO
     private var timerSeconds = 0
@@ -156,6 +164,11 @@ class MainActivity : AppCompatActivity() {
         look = if (savedLook == FILM_LOOK) FilmLook(recipes.current()) else Look.byId(savedLook)
         flashMode = prefs.getInt("flash", ImageCapture.FLASH_MODE_AUTO)
         grid.visibility = if (prefs.getBoolean("grid", false)) View.VISIBLE else View.GONE
+        lensStyle = LensStyle.byId(prefs.getString("lens", null))
+        lensAperture = lensStyle?.let { st ->
+            prefs.getString("lensAperture", null)?.toDoubleOrNull()?.takeIf { it in st.apertures } ?: st.maxAperture
+        } ?: 0.0
+        if (lensStyle != null) DepthEstimator.warmUp(this)
 
         setupTopBar()
         setupModeCarousel()
@@ -183,6 +196,8 @@ class MainActivity : AppCompatActivity() {
         exposureSeek = findViewById(R.id.exposureSeek)
         modeCarousel = findViewById(R.id.modeCarousel)
         lookPicker = findViewById(R.id.lookPicker)
+        lensBar = findViewById(R.id.lensBar)
+        lensVignette = findViewById(R.id.lensVignette)
         btnLook = findViewById(R.id.btnLook)
         btnFlash = findViewById(R.id.btnFlash)
         btnTimer = findViewById(R.id.btnTimer)
@@ -238,6 +253,79 @@ class MainActivity : AppCompatActivity() {
                 if (lookPicker.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
         buildLookPicker()
+        buildLensBar()
+    }
+
+    // ---------------------------------------------------------------- lens styles
+
+    private fun lensAllowed() = mode == Mode.PHOTO && lensFacing == CameraSelector.LENS_FACING_BACK
+
+    private fun activeLens(): LensStyle? = lensStyle?.takeIf { lensAllowed() }
+
+    private fun buildLensBar() {
+        lensBar.removeAllViews()
+        lensBar.visibility = if (lensAllowed()) View.VISIBLE else View.GONE
+        val active = activeLens()
+        fun chip(label: String, selected: Boolean, onClick: () -> Unit) = TextView(this).apply {
+            text = label
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+            setTextColor(if (selected) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
+            background = if (selected)
+                ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_chip_selected) else null
+            setOnClickListener { onClick() }
+        }
+        lensBar.addView(chip(getString(R.string.lens_off), active == null) { setLens(null) })
+        for (st in LensStyle.ALL) {
+            lensBar.addView(chip(st.label, active?.id == st.id) { setLens(st) })
+        }
+        if (active != null) {
+            // Tap to step through the apertures, widest first.
+            lensBar.addView(chip("f/" + LensStyle.formatAperture(lensAperture), false) {
+                val list = active.apertures
+                lensAperture = list[(list.indexOf(lensAperture) + 1) % list.size]
+                prefs.edit().putString("lensAperture", lensAperture.toString()).apply()
+                buildLensBar()
+            }.apply { setTextColor(getColor(R.color.accent)) })
+        }
+        lensVignette.setStops(
+            if (active == null) 0.0
+            else active.vignetteStops * (0.12 + 0.88 * active.openness(lensAperture, 1.5))
+        )
+    }
+
+    private fun setLens(st: LensStyle?) {
+        val before = lensStyle
+        lensStyle = st
+        if (st != null && (st.id != before?.id || lensAperture !in st.apertures)) lensAperture = st.maxAperture
+        prefs.edit().putString("lens", st?.id).putString("lensAperture", lensAperture.toString()).apply()
+        buildLensBar()
+        if (st != null) DepthEstimator.warmUp(this)
+        applyLensFraming(leaving = st == null && before != null)
+    }
+
+    /** The main camera's focal length on a 36 x 24 mm frame (a Pixel 9's is about 24 mm). */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun mainEquivalentFocal(): Double {
+        if (lens != Lens.MAIN) return DEFAULT_MAIN_FOCAL
+        return try {
+            val info = Camera2CameraInfo.from(camera!!.cameraInfo)
+            val f = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)!![0]
+            val size = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)!!
+            val equiv = f * 43.27 / kotlin.math.hypot(size.width.toDouble(), size.height.toDouble())
+            if (equiv in 20.0..30.0) equiv else DEFAULT_MAIN_FOCAL
+        } catch (_: Throwable) {
+            DEFAULT_MAIN_FOCAL
+        }
+    }
+
+    /** Crop the main camera to the lens style's field of view, or go back to 1x when leaving. */
+    private fun applyLensFraming(leaving: Boolean = false) {
+        val st = activeLens()
+        zoomChips.visibility = if (st != null) View.GONE else if (zoomChips.childCount > 1) View.VISIBLE else View.GONE
+        if (st != null) goToZoom((st.focalMm / mainEquivalentFocal()).toFloat().coerceAtLeast(1f))
+        else if (leaving) goToZoom(1f)
     }
 
     private fun updateFlashIcon() {
@@ -458,6 +546,12 @@ class MainActivity : AppCompatActivity() {
         applyLookToPreview()
         useNeutralTonemap()
         setupZoomChips()
+        focusPoint = null
+        focusLocked = false
+        buildLensBar()
+        // A rebind for a lens hop already carries its zoom; otherwise frame for the lens style.
+        if (activeLens() != null && lens == Lens.MAIN) applyLensFraming()
+        else if (activeLens() != null) zoomChips.visibility = View.GONE
         resetExposure()
         btnFlash.visibility =
             if (mode == Mode.PHOTO && camera?.cameraInfo?.hasFlashUnit() == true) View.VISIBLE
@@ -472,6 +566,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onCaptureCompleted(
                     session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult,
                 ) {
+                    focusDioptres = result.get(CaptureResult.LENS_FOCUS_DISTANCE)
                     val ts = result.get(CaptureResult.SENSOR_TIMESTAMP) ?: return
                     CaptureTimings.previewFrame(ts)
                 }
@@ -610,7 +705,7 @@ class MainActivity : AppCompatActivity() {
             }
             zoomChips.addView(tv)
         }
-        zoomChips.visibility = if (stops.size > 1) View.VISIBLE else View.GONE
+        zoomChips.visibility = if (stops.size > 1 && activeLens() == null) View.VISIBLE else View.GONE
         cam.cameraInfo.zoomState.removeObservers(this)
         cam.cameraInfo.zoomState.observe(this) { z ->
             // The range can arrive a moment after binding; rebuild chips if it changed.
@@ -661,6 +756,7 @@ class MainActivity : AppCompatActivity() {
         val scale = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 val cam = camera ?: return false
+                if (activeLens() != null) return true // the lens style fixes the framing
                 val z = cam.cameraInfo.zoomState.value ?: return false
                 val effective = z.zoomRatio * zoomBase() * detector.scaleFactor
                 val target = lensFor(effective)
@@ -713,6 +809,8 @@ class MainActivity : AppCompatActivity() {
         if (lock) builder.disableAutoCancel()
         else builder.setAutoCancelDuration(5, java.util.concurrent.TimeUnit.SECONDS)
         cam.cameraControl.startFocusAndMetering(builder.build())
+        focusPoint = Triple(x / previewView.width, y / previewView.height, android.os.SystemClock.elapsedRealtime())
+        focusLocked = lock
         focusRing.show(x, y, locked = lock)
         lockBadge.visibility = if (lock) View.VISIBLE else View.GONE
         if (!lock) resetExposure()
@@ -799,6 +897,10 @@ class MainActivity : AppCompatActivity() {
         val shot = CaptureTimings.shutterPressed()
         val chosenLook = look
         val mirror = lensFacing == CameraSelector.LENS_FACING_FRONT
+        val lensShot = activeLens()?.let { st ->
+            val (fx, fy) = focusPointInPhoto() ?: (null to null)
+            LensShot(st, lensAperture, fx, fy, focusDioptres)
+        }
         blink()
         ic.takePicture(cameraExecutor, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
@@ -810,8 +912,11 @@ class MainActivity : AppCompatActivity() {
                 lifecycleScope.launch {
                     try {
                         val (uri, thumb) = PhotoDeveloper.developAndSave(
-                            applicationContext, bytes, rotation, mirror, chosenLook
+                            applicationContext, bytes, rotation, mirror, chosenLook, lensShot
                         )
+                        if (lensShot != null && DepthEstimator.status.startsWith("FAILED")) {
+                            Toast.makeText(this@MainActivity, R.string.lens_no_depth, Toast.LENGTH_LONG).show()
+                        }
                         CaptureTimings.saved(shot, uri)
                         lastUri = uri
                         showThumb(thumb)
@@ -830,6 +935,22 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    /**
+     * The tapped focus point in the saved photo's own coordinates. The viewfinder stays
+     * upright-portrait while the photo is turned to match how the phone is held. A tap only
+     * counts while the camera is still holding focus there (locked, or within the 5 s hold).
+     */
+    private fun focusPointInPhoto(): Pair<Float, Float>? {
+        val (u, v, at) = focusPoint ?: return null
+        if (!focusLocked && android.os.SystemClock.elapsedRealtime() - at > 5500) return null
+        return when (currentRotation) {
+            Surface.ROTATION_90 -> v to 1f - u
+            Surface.ROTATION_270 -> 1f - v to u
+            Surface.ROTATION_180 -> 1f - u to 1f - v
+            else -> u to v
+        }
     }
 
     private fun jpegBytes(image: ImageProxy): ByteArray {
@@ -1066,7 +1187,8 @@ class MainActivity : AppCompatActivity() {
             .setTitle(R.string.updates_title)
             .setMessage(
                 getString(R.string.updates_body, Updater.currentVersionName(this)) +
-                    "\n\nViewfinder: $lookStatus\nTone curve: $tonemapStatus"
+                    "\n\nViewfinder: $lookStatus\nTone curve: $tonemapStatus" +
+                    "\nLens depth: ${DepthEstimator.status}\nLast lens photo: ${PhotoDeveloper.lastLensNote}"
             )
             .setView(box)
             .setPositiveButton(R.string.updates_save) { _, _ ->
@@ -1106,5 +1228,6 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "Tono"
         private const val FILM_LOOK = "film"
+        private const val DEFAULT_MAIN_FOCAL = 24.0
     }
 }
