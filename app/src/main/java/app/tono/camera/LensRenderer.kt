@@ -188,7 +188,7 @@ object LensRenderer {
 
         // Blur radius of every pixel, in working pixels.
         val maxR = (MAX_RADIUS_FRACTION * longSide).toFloat()
-        val perDioptre = (0.5 * longSide * style.blurFraction(shot.aperture, 1.0, 0.0)).toFloat()
+        val perDioptre = (0.5 * longSide * style.blurFraction(style.blurAperture(shot.aperture), 1.0, 0.0)).toFloat()
         val corner = (style.cornerSoftness * style.openness(shot.aperture) * longSide).toFloat()
         val radius = FloatArray(n)
         val layer = ByteArray(n)
@@ -321,8 +321,9 @@ object LensRenderer {
         // Stripes of source rows; even stripes never write into each other's rows, nor do odd.
         val stripeH = 2 * maxR + 2
         val stripes = (h + stripeH - 1) / stripeH
-        val catEye = (style.catEye * style.openness(shot.aperture, 1.5)).toFloat()
-        val rim = style.rim.toFloat()
+        // Disc shape follows the aperture the blur is drawn at: rounder, more even discs when gentle.
+        val catEye = (style.catEye * style.blurOpenness(shot.aperture, 1.5)).toFloat()
+        val rim = (if (style.rim > 0) style.rim * style.blurOpenness(shot.aperture) else style.rim).toFloat()
         val cx = (w - 1) * 0.5f; val cy = (h - 1) * 0.5f
         val invHalfDiag = 1f / sqrt(cx * cx + cy * cy)
 
@@ -335,9 +336,9 @@ object LensRenderer {
         for (li in 0 until LAYERS) {
             val lb8 = li.toByte()
             val background = li < focusLayer
-            // Bright edge behind the focus plane, soft edge in front of it, as spherical
-            // aberration draws it.
-            val e = if (background) rim else -0.5f * rim
+            // A soft-edged style is soft everywhere. A bright-ringed one has its ring behind the
+            // focus plane and a soft edge in front of it, as spherical aberration draws it.
+            val e = if (rim <= 0f || background) rim else -0.5f * rim
             var any = false
             for (phase in 0..1) {
                 val list = (phase until stripes step 2).filter { present[it][li] }

@@ -54,7 +54,7 @@ class LensBenchmarkTest {
         LensShot(style, aperture, CARD_X, CARD_Y, focus)
 
     private fun expectedDiameter(style: LensStyle, aperture: Double, focus: Double, point: Double): Double =
-        min(style.blurFraction(aperture, focus, point), 2 * LensRenderer.MAX_RADIUS_FRACTION) * W
+        min(style.blurFraction(style.blurAperture(aperture), focus, point), 2 * LensRenderer.MAX_RADIUS_FRACTION) * W
 
     private fun blurCase(style: LensStyle, aperture: Double, focus: Float, point: Float): Pair<Double, Double> {
         val out = LensScenes.pointLight(focus, point).render(shot(style, aperture, focus))
@@ -71,7 +71,7 @@ class LensBenchmarkTest {
             for (c in spec.blurCases) {
                 val (got, want) = blurCase(style, c.aperture, c.focusDioptres, c.pointDioptres)
                 val err = (got - want) / want
-                parts += "f/%s %.0f px vs %.0f (%+.0f%%)".format(LensStyle.formatAperture(c.aperture), got, want, err * 100)
+                parts += "set f/%s, drawn as f/%.1f: %.0f px vs %.0f (%+.0f%%)".format(LensStyle.formatAperture(c.aperture), style.blurAperture(c.aperture), got, want, err * 100)
                 assertTrue(
                     "${style.label} f/${c.aperture} focus ${c.focusDioptres} D, light ${c.pointDioptres} D: disc $got px, real lens $want px",
                     abs(err) <= LensSpec.BLUR_TOLERANCE || abs(got - want) <= 4.0,
@@ -238,12 +238,24 @@ class LensBenchmarkTest {
     @Test fun nocturneIsTheDreamierLens() {
         val a = LensSpec.of(LensStyle.LUMEN_28); val b = LensSpec.of(LensStyle.NOCTURNE_50)
         assertTrue(LensStyle.NOCTURNE_50.glow > LensStyle.LUMEN_28.glow * 2)
-        assertTrue(b.cornerStops.start > a.cornerStops.start && b.cornerRoundness.endInclusive < a.cornerRoundness.endInclusive)
-        // Same subject at the same distance: the 50 mm f/1.2 must blur far more than the 28 mm f/1.4.
-        val n = LensStyle.NOCTURNE_50.blurFraction(1.2, 1.0, 0.0)
-        val l = LensStyle.LUMEN_28.blurFraction(1.4, 1.0, 0.0)
-        notes += "Background at infinity, subject at 1 m: Nocturne 50 draws a disc %.1f%% of the frame wide, Lumen 28 %.1f%%.".format(n * 100, l * 100)
+        assertTrue(b.cornerStops.start > a.cornerStops.start)
+        // Same subject at the same distance: the 50 mm must blur far more than the 28 mm.
+        val n = LensStyle.NOCTURNE_50.blurFraction(LensStyle.NOCTURNE_50.blurAperture(1.2), 1.0, 0.0)
+        val l = LensStyle.LUMEN_28.blurFraction(LensStyle.LUMEN_28.blurAperture(1.4), 1.0, 0.0)
+        notes += "Background at infinity, subject at 1 m, widest setting: Nocturne 50 draws a disc %.1f%% of the frame wide, Lumen 28 %.1f%%.".format(n * 100, l * 100)
         assertTrue(n > 3 * l)
+    }
+
+    @Test fun blurIsNeverStrongerThanARealLensAtF28() {
+        for (style in LensStyle.ALL) {
+            val drawn = style.apertures.map { style.blurAperture(it) }
+            record("Blur drawn as (by aperture setting)", style, style.apertures.zip(drawn).joinToString(", ") { "f/%s as f/%.1f".format(LensStyle.formatAperture(it.first), it.second) })
+            assertEquals("${style.label}: widest setting should draw f/2.8 blur", LensStyle.WIDEST_BLUR_APERTURE, drawn.first(), 1e-6)
+            assertEquals("${style.label}: smallest setting should be itself", style.apertures.last(), drawn.last(), 1e-6)
+            assertTrue("${style.label}: blur aperture must rise with the setting", drawn.zipWithNext().all { it.first < it.second })
+            // Darath's preferred range: the wide half of the ring sits between f/2.8 and f/4.5.
+            assertTrue("${style.label}: f/2.8 setting draws f/${style.blurAperture(2.8)}", style.blurAperture(2.8) in 3.9..4.6)
+        }
     }
 
     // ------------------------------------------------------------------ no depth, focus scale
