@@ -71,7 +71,7 @@ object ToneFusion {
         // small size), then evaluate that fit with the full-size brightness. The gain then follows
         // real edges (window frames, horizons) instead of bleeding across them as a halo.
         val guide = FloatArray(sw * sh) { ln(lin[it] + 1e-3f) }
-        val r = 6
+        val r = Tuning.night.fusionRadius
         val mI = guide.copyOf(); box(mI, sw, sh, r)
         val mP = logGain.copyOf(); box(mP, sw, sh, r)
         val mIP = FloatArray(sw * sh) { guide[it] * logGain[it] }; box(mIP, sw, sh, r)
