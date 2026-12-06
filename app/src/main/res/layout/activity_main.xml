@@ -19,6 +19,12 @@
         app:layout_constraintTop_toTopOf="parent">
 
         <ImageButton
+            android:id="@+id/btnSettings"
+            style="@style/TopIcon"
+            android:contentDescription="@string/settings"
+            android:src="@drawable/ic_settings" />
+
+        <ImageButton
             android:id="@+id/btnFlash"
             style="@style/TopIcon"
             android:contentDescription="@string/flash"
@@ -149,6 +155,21 @@
         android:paddingHorizontal="12dp"
         android:paddingVertical="4dp"
         android:text="@string/locked"
+        android:textColor="#FF000000"
+        android:textSize="13sp"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="@id/preview"
+        app:layout_constraintStart_toStartOf="@id/preview"
+        app:layout_constraintTop_toTopOf="@id/preview" />
+
+    <TextView
+        android:id="@+id/updateBanner"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="56dp"
+        android:background="@drawable/bg_chip_selected"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="6dp"
         android:textColor="#FF000000"
         android:textSize="13sp"
         android:visibility="gone"
