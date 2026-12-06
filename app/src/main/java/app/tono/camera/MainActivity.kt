@@ -2057,6 +2057,7 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.updates_body, Updater.currentVersionName(this)) +
                     "\n\nViewfinder: $lookStatus\nTone curve: $tonemapStatus\nFilm RAW: $rawStatus" +
                     "\nNight/Rich: ${if (rawStackBound) "Tono RAW merge" else if (nightUsesExtension) "phone night mode" else "Tono JPEG merge"}; last: $stackStatus" +
+                    "\nProcessing: ${GpuFilters.status}" +
                     "\nFull sensor: $maxResReport" +
                     "\nLens depth: ${DepthEstimator.status}\nLast lens photo: ${PhotoDeveloper.lastLensNote}"
             )

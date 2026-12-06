@@ -280,7 +280,7 @@ object NightMerge {
         boxBlur(cr, w, h, tp.chromaRadius)
 
         // Brightness noise: edge-preserving guided filter; stronger in the dark where noise shows most.
-        guided(yP, s1, s2, w, h, tp.lumaRadius) { m -> val k = tp.lumaEpsK * sigma * (tp.lumaEpsBias - m / 255f); k * k }
+        guidedAny(yP, s1, s2, w, h, tp.lumaRadius, tp.lumaEpsK * sigma, tp.lumaEpsBias)
         for (i in 0 until n) {
             val dark = 1f - (yP[i] / 255f).coerceIn(0f, 1f)
             val k = tp.lumaBlendBase + tp.lumaBlendDark * dark
@@ -290,7 +290,7 @@ object NightMerge {
         // which a small filter can't see. A wide guided pass flattens it on smooth surfaces (walls,
         // carpet, sky) and leaves edges alone; strongest in the shadows.
         val r2 = (maxOf(w, h) / 300).coerceIn(6, 16)
-        guided(yP, s1, s2, w, h, r2) { m -> val k = tp.wideEpsK * sigma * (tp.wideEpsBias - m / 255f); k * k }
+        guidedAny(yP, s1, s2, w, h, r2, tp.wideEpsK * sigma, tp.wideEpsBias)
         for (i in 0 until n) {
             val dark = 1f - (yP[i] / 255f).coerceIn(0f, 1f)
             yP[i] += (s1[i] - yP[i]) * (tp.wideBlendBase + tp.wideBlendDark * dark)
@@ -318,7 +318,7 @@ object NightMerge {
             for (i in 0 until n) s2[i] = ln(yP[i].coerceAtLeast(0.5f) / 255f)
             System.arraycopy(s2, 0, yP, 0, n) // yP holds log brightness for now
             val r = (maxOf(w, h) / 80).coerceAtLeast(8)
-            guided(yP, s1, s2, w, h, r) { tp.hdrBaseEps }
+            guidedAny(yP, s1, s2, w, h, r, 0f, tp.hdrBaseEps)
             var maxBase = -10f
             for (i in 0 until n step 13) if (s1[i] > maxBase) maxBase = s1[i]
             val anchor = minOf(maxBase, ln(0.92f))
@@ -411,7 +411,18 @@ object NightMerge {
     }
 
     /** Separable box blur of radius [r], two passes, in place. */
-    private suspend fun boxBlur(p: FloatArray, w: Int, h: Int, r: Int) = coroutineScope {
+    /** Box blur on the GPU when it's available, else on the CPU. */
+    private suspend fun boxBlur(p: FloatArray, w: Int, h: Int, r: Int) {
+        if (!GpuFilters.boxBlur(p, w, h, r)) cpuBoxBlur(p, w, h, r)
+    }
+
+    /** Guided filter with eps = (epsA * (epsB - mean/255))^2 (or epsB when epsA == 0): GPU first. */
+    private suspend fun guidedAny(p: FloatArray, out: FloatArray, tmp: FloatArray, w: Int, h: Int, r: Int, epsA: Float, epsB: Float) {
+        if (GpuFilters.guided(p, out, w, h, r, epsA, epsB)) return
+        guided(p, out, tmp, w, h, r) { m -> if (epsA == 0f) epsB else { val k = epsA * (epsB - m / 255f); k * k } }
+    }
+
+    private suspend fun cpuBoxBlur(p: FloatArray, w: Int, h: Int, r: Int) = coroutineScope {
         val parts = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
         repeat(2) {
             (0 until parts).map { part ->
