@@ -1615,7 +1615,7 @@ class MainActivity : AppCompatActivity() {
         maxResCheckedFor = id
         maxRes = MaxResCapture.support(this, id)
         maxResReport = MaxResCapture.describe(this, id) + " -> " +
-            (maxRes?.let { "${it.size.width}x${it.size.height} on camera ${it.cameraId}" } ?: "not available")
+            (maxRes?.let { "${it.size.width}x${it.size.height} on camera ${it.cameraId}${it.physicalId?.let { p -> " via sensor $p" } ?: ""}" } ?: "not available")
         Log.i(TAG, "Full-sensor: $maxResReport")
     }
 
@@ -1629,7 +1629,11 @@ class MainActivity : AppCompatActivity() {
         Log.i(TAG, "Photo size ${size.width}x${size.height} (hiRes wanted ${hiResWanted()})")
         if (pendingResToast) {
             pendingResToast = false
-            val note = if (hiResWanted() && activeLens() != null) " (lens styles use the standard size)" else ""
+            val note = when {
+                hiResWanted() && activeLens() != null -> " (lens styles use the standard size)"
+                hiResWanted() && maxRes == null -> ". Your phone isn't offering its 50 MP mode to apps; details under the sliders icon"
+                else -> ""
+            }
             Toast.makeText(this, "Photos at ${size.width}×${size.height}, $mp MP$note", Toast.LENGTH_SHORT).show()
         }
     }

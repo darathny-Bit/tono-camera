@@ -45,7 +45,8 @@ object MaxResCapture {
         val frameDurationNs: Long?,
     )
 
-    data class Support(val cameraId: String, val size: Size, val sensorOrientation: Int)
+    /** [physicalId] set: open the logical [cameraId] and stream from that physical sensor. */
+    data class Support(val cameraId: String, val size: Size, val sensorOrientation: Int, val physicalId: String? = null)
 
     /** The camera and size to use for full-sensor shots, or null if the phone doesn't offer it. */
     fun support(context: Context, preferredId: String?): Support? {
@@ -68,9 +69,10 @@ object MaxResCapture {
                 val map = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION) ?: continue
                 val size = map.getOutputSizes(ImageFormat.JPEG)?.maxByOrNull { it.width.toLong() * it.height } ?: continue
                 if (size.width.toLong() * size.height < 20_000_000L) continue
-                // Must be openable on its own for us to drive it.
-                if (id !in manager.cameraIdList) continue
-                return Support(id, size, c.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90)
+                val orientation = c.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+                if (id in manager.cameraIdList) return Support(id, size, orientation)
+                // A physical sensor behind the main (logical) camera: reach it through the logical one.
+                if (preferredId != null && id != preferredId) return Support(preferredId, size, orientation, id)
             } catch (t: Throwable) {
                 Log.w(TAG, "Checking camera $id", t)
             }
@@ -141,6 +143,7 @@ object MaxResCapture {
                 }
                 device = dev
                 val out = OutputConfiguration(reader.surface).apply {
+                    support.physicalId?.let { setPhysicalCameraId(it) }
                     addSensorPixelModeUsed(CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION)
                 }
                 val sess = suspendCancellableCoroutine<CameraCaptureSession> { cont ->
@@ -155,9 +158,16 @@ object MaxResCapture {
                     ))
                 }
                 session = sess
-                val req = dev.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
+                val phys = support.physicalId
+                val builder = if (phys != null)
+                    dev.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE, setOf(phys))
+                else dev.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
+                val req = builder.apply {
                     addTarget(reader.surface)
                     set(CaptureRequest.SENSOR_PIXEL_MODE, CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION)
+                    if (phys != null) {
+                        setPhysicalCameraKey(CaptureRequest.SENSOR_PIXEL_MODE, CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION, phys)
+                    }
                     set(CaptureRequest.JPEG_QUALITY, 95.toByte())
                     set(CaptureRequest.JPEG_ORIENTATION, 0)
                     if (settled?.exposureNs != null && settled.iso != null) {
