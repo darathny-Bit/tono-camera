@@ -47,3 +47,4 @@ jobs:
             app/build/outputs/apk/release/*.apk
             app/build/outputs/apk/androidTest/release/*.apk
             scripts/phone-speed-test.sh
+            scripts/phone-full-test.sh
