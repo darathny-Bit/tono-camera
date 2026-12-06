@@ -22,6 +22,8 @@ class ToneFusionOptimiserTest {
         Knob("fusionDarken", 0.1f, 1f, { it.fusionDarken }) { p, v -> p.copy(fusionDarken = v) },
         Knob("fusionFloor", 0.6f, 1f, { it.fusionFloor }) { p, v -> p.copy(fusionFloor = v) },
         Knob("fusionPhoto", 0.1f, 1f, { it.fusionPhoto }) { p, v -> p.copy(fusionPhoto = v) },
+        Knob("fusionSpatial", 50f, 1600f, { it.fusionSpatial }) { p, v -> p.copy(fusionSpatial = v) },
+        Knob("fusionRange", 0.05f, 2f, { it.fusionRange }) { p, v -> p.copy(fusionRange = v) },
     )
 
     private fun score(m: ToneFusionQualityTest.Companion.Metrics) =
@@ -33,18 +35,19 @@ class ToneFusionOptimiserTest {
         "shadows %.2fx, shadow texture %.2fx, highlight texture %.2fx, highlight level %.2fx, halo %.3f, contrast %.2fx".format(
             m.shadowLift, m.shadowDetail, m.highDetail, m.highLevel, m.halo, m.contrast)
 
-    /** Grid the build thread asked for: edge-fit radius 1-4 against Photo strength 0.3-0.5. */
-    @Test fun gridFusionRadiusAndStrength() = runBlocking<Unit> {
+    /** Grid: edge-aware smoothing reach (fusionSpatial, full-size px) x range (fusionRange), at the shipped Photo strength. */
+    @Test fun gridFusionSpatialAndRange() = runBlocking<Unit> {
         val r = QaReport("tone-fusion-grid")
         val original = Tuning.night
         try {
             var best = -1e9; var bestTxt = ""
-            for (radius in 1..4) for (strength in listOf(0.3f, 0.35f, 0.4f, 0.45f, 0.5f)) {
-                Tuning.night = original.copy(fusionRadius = radius, fusionPhoto = strength)
-                val m = ToneFusionQualityTest.measure(800, 600, strength)
+            // The test picture is 1600x1200 (scaled here to 800x600), so spatial reach is scaled by the same factor as a 12 MP photo would be.
+            for (spatial in listOf(100f, 200f, 400f, 800f)) for (range in listOf(0.1f, 0.25f, 0.5f, 1.0f)) {
+                Tuning.night = original.copy(fusionSpatial = spatial, fusionRange = range)
+                val m = ToneFusionQualityTest.measure(1600, 1200, original.fusionPhoto)
                 val s = score(m)
-                r.info("radius $radius, strength $strength: score %.3f, %s".format(s, fmt(m)))
-                if (s > best && m.halo <= 0.05) { best = s; bestTxt = "radius $radius, strength $strength (${fmt(m)})" }
+                r.info("spatial $spatial, range $range: score %.3f, %s".format(s, fmt(m)))
+                if (s > best && m.halo <= 0.05) { best = s; bestTxt = "spatial $spatial, range $range (${fmt(m)})" }
             }
             r.info("best without a visible halo: " + bestTxt.ifEmpty { "none: every setting halos" })
             r.check("Grid finished", true)
