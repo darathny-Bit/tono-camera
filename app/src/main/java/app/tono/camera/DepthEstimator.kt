@@ -15,7 +15,8 @@ import java.nio.channels.FileChannel
  * Anything V2 (small) model run on the phone. Pixels don't hand third-party apps a depth map,
  * so this stands in for the depth data an iPhone gives its camera apps.
  *
- * The model file is fetched at build time (see app/build.gradle.kts) and packed into the app.
+ * The model file lives in app/src/main/assets, with half-precision weights to keep the app small
+ * (see scripts/depth_model_to_fp16.py).
  */
 object DepthEstimator {
     private const val TAG = "TonoDepth"
