@@ -246,7 +246,8 @@ object RawStackDeveloper {
             id = "tono-stack", name = "Tono",
             dynamicRange = if (softHighlights) FilmRecipe.DynamicRange.DR400 else FilmRecipe.DynamicRange.DR200,
         )
-        val dev = RawDeveloper(raw, recipe, 1.0, null, chroma)
+        // Without colour clean-up (50 MP), Malvar gives fewer false colours than the edge-directed demosaic.
+        val dev = RawDeveloper(raw, recipe, 1.0, null, chroma, directional = chroma && Tuning.directionalDemosaic)
         dev.prepare()
         val bmp = android.graphics.Bitmap.createBitmap(dev.outWidth, dev.outHeight, android.graphics.Bitmap.Config.ARGB_8888)
         coroutineScope {
@@ -298,7 +299,9 @@ object RawSuperRes {
         val x0 = ref.w / 4; val y0 = ref.h / 4; val bw = ref.w / 2; val bh = ref.h / 2
         fun c(dx: Int, dy: Int) = RawMerge.cost(ref, img, x0, y0, bw, bh, dx, dy, 3)
         var bx = cx * 4; var by = cy * 4; var bc = Float.MAX_VALUE
-        for (dy in by - 4..by + 4) for (dx in bx - 4..bx + 4) { val v = c(dx, dy); if (v < bc) { bc = v; bx = dx; by = dy } }
+        // Search around the coarse result (fixed centre: the loop must not chase its own best).
+        val sx0 = bx; val sy0 = by
+        for (dy in sy0 - 4..sy0 + 4) for (dx in sx0 - 4..sx0 + 4) { val v = c(dx, dy); if (v < bc) { bc = v; bx = dx; by = dy } }
         val fx = parabola(c(bx - 1, by), bc, c(bx + 1, by))
         val fy = parabola(c(bx, by - 1), bc, c(bx, by + 1))
         return (bx + fx) to (by + fy)

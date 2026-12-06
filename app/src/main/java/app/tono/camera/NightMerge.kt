@@ -231,11 +231,11 @@ object NightMerge {
         px = null // free the frame buffer before the finishing passes
         val framesUsed = tileWeight.average().toFloat()
         finishYcc(yP, cb, cr, w, h, framesUsed, hdr, rich, onProgress, 0f,
-            if (rich) Tuning.night.fusionRich else Tuning.night.fusionNight)
+            if (rich) Tuning.night.fusionRich else Tuning.night.fusionNight, !rich)
     }
 
     /** Finishing for a merged picture that is already a display-sRGB bitmap (e.g. developed raw). */
-    suspend fun finishBitmap(bmp: Bitmap, framesUsed: Float, hdr: Boolean, rich: Boolean, micro: Float = 0f, fusion: Float = 0f, onProgress: (Float) -> Unit = {}): Bitmap = withContext(Dispatchers.Default) {
+    suspend fun finishBitmap(bmp: Bitmap, framesUsed: Float, hdr: Boolean, rich: Boolean, micro: Float = 0f, fusion: Float = 0f, neural: Boolean = false, onProgress: (Float) -> Unit = {}): Bitmap = withContext(Dispatchers.Default) {
         val w = bmp.width; val h = bmp.height; val n = w * h
         val yP = FloatArray(n); val cb = FloatArray(n); val cr = FloatArray(n)
         val row = IntArray(w)
@@ -249,13 +249,13 @@ object NightMerge {
             }
         }
         bmp.recycle()
-        finishYcc(yP, cb, cr, w, h, framesUsed, hdr, rich, onProgress, micro, fusion)
+        finishYcc(yP, cb, cr, w, h, framesUsed, hdr, rich, onProgress, micro, fusion, neural)
     }
 
     /** Denoise, optional HDR / Rich tone, sharpen; Y/Cb/Cr in 0..255 units. Returns the finished bitmap. */
     private suspend fun finishYcc(
         yP: FloatArray, cb: FloatArray, cr: FloatArray, w: Int, h: Int,
-        framesUsed: Float, hdr: Boolean, rich: Boolean, onProgress: (Float) -> Unit, micro: Float = 0f, fusion: Float = 0f,
+        framesUsed: Float, hdr: Boolean, rich: Boolean, onProgress: (Float) -> Unit, micro: Float = 0f, fusion: Float = 0f, neural: Boolean = false,
     ): Bitmap {
         val tp = Tuning.night
         val n = w * h
@@ -275,6 +275,11 @@ object NightMerge {
         Log.i(TAG, "effective frames ${"%.1f".format(framesUsed)}, residual noise sigma ${"%.2f".format(sigma)}, hdr=$hdr")
         onProgress(0.84f)
 
+        // Very dark Night shots: our own small neural denoiser first (it knows noise from texture);
+        // the filters below then only tidy up, at reduced strength.
+        val neuralRan = neural && sigma >= tp.neuralSigma && NeuralDenoise.denoiseYcc(yP, cb, cr, w, h)
+        val after = if (neuralRan) tp.neuralFilterScale else 1f
+
         // Colour noise: wide blur of the colour difference channels (the eye barely sees colour detail).
         boxBlur(cb, w, h, tp.chromaRadius)
         boxBlur(cr, w, h, tp.chromaRadius)
@@ -283,7 +288,7 @@ object NightMerge {
         guidedAny(yP, s1, s2, w, h, tp.lumaRadius, tp.lumaEpsK * sigma, tp.lumaEpsBias)
         for (i in 0 until n) {
             val dark = 1f - (yP[i] / 255f).coerceIn(0f, 1f)
-            val k = tp.lumaBlendBase + tp.lumaBlendDark * dark
+            val k = (tp.lumaBlendBase + tp.lumaBlendDark * dark) * after
             yP[i] += (s1[i] - yP[i]) * k
         }
         // Phone JPEGs carry blotchy, low-frequency noise (what's left after the phone's own clean-up),
@@ -293,7 +298,7 @@ object NightMerge {
         guidedAny(yP, s1, s2, w, h, r2, tp.wideEpsK * sigma, tp.wideEpsBias)
         for (i in 0 until n) {
             val dark = 1f - (yP[i] / 255f).coerceIn(0f, 1f)
-            yP[i] += (s1[i] - yP[i]) * (tp.wideBlendBase + tp.wideBlendDark * dark)
+            yP[i] += (s1[i] - yP[i]) * (tp.wideBlendBase + tp.wideBlendDark * dark) * after
         }
         onProgress(0.9f)
 
