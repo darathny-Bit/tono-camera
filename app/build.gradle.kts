@@ -42,6 +42,9 @@ android {
         noCompress += "tflite"
     }
 
+    // JVM tests call code that logs with android.util.Log; let those calls do nothing.
+    testOptions { unitTests.isReturnDefaultValues = true }
+
     lint {
         abortOnError = false
         checkReleaseBuilds = false
