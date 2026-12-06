@@ -9,6 +9,11 @@ on:
 permissions:
   contents: write
 
+# One build at a time, so the first-run key is only made once.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -28,9 +33,22 @@ jobs:
             echo "::error::Add the TONO_SIGNING_PASSWORD secret (Settings > Secrets and variables > Actions) so builds are signed with the private key."
             exit 1
           fi
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in app/tono-release.jks.enc \
-            -out "$RUNNER_TEMP/tono-release.jks" -pass env:TONO_SIGNING_PASSWORD
-          echo "TONO_KEYSTORE=$RUNNER_TEMP/tono-release.jks" >> "$GITHUB_ENV"
+          KS="$RUNNER_TEMP/tono-release.jks"
+          if [ ! -f app/tono-release.jks.enc ]; then
+            # First run: make the private release key here, so nobody ever sees it,
+            # and keep it in the repo only encrypted with the secret.
+            keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias tono -keyalg RSA -keysize 4096 \
+              -validity 10000 -storepass:env TONO_SIGNING_PASSWORD -keypass:env TONO_SIGNING_PASSWORD -dname "CN=Tono"
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$KS" -out app/tono-release.jks.enc -pass env:TONO_SIGNING_PASSWORD
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add app/tono-release.jks.enc
+            git commit -m "Add encrypted release signing key"
+            git push origin HEAD:${{ github.ref_name }}
+          else
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in app/tono-release.jks.enc -out "$KS" -pass env:TONO_SIGNING_PASSWORD
+          fi
+          echo "TONO_KEYSTORE=$KS" >> "$GITHUB_ENV"
       - name: Build
         env:
           TONO_SIGNING_PASSWORD: ${{ secrets.TONO_SIGNING_PASSWORD }}

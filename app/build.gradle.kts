@@ -23,7 +23,7 @@ android {
     signingConfigs {
         create("sideload") {
             // The repo is public, so builds people install are signed with a private key:
-            // build.yml decrypts tono-release.jks.enc with the TONO_SIGNING_PASSWORD secret.
+            // build.yml makes (first run) or decrypts tono-release.jks.enc with the TONO_SIGNING_PASSWORD secret.
             // Without it (local builds, test workflows) the old public test key is used,
             // which must never be published.
             val releaseKey = System.getenv("TONO_KEYSTORE")
