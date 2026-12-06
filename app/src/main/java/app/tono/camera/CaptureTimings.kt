@@ -17,6 +17,13 @@ object CaptureTimings {
         fun onShutter(id: Long, atMs: Long) {}
         fun onCaptured(id: Long, atMs: Long) {}
         fun onSaved(id: Long, atMs: Long, uri: Uri) {}
+        /** Once per viewfinder frame, SystemClock.elapsedRealtimeNanos(). Used by the speed tests. */
+        fun onPreviewFrame(timestampNs: Long) {}
+    }
+
+    /** Call once per viewfinder frame. Cheap when no test is listening. */
+    fun previewFrame() {
+        listener?.onPreviewFrame(android.os.SystemClock.elapsedRealtimeNanos())
     }
 
     @Volatile var listener: Listener? = null
