@@ -406,7 +406,11 @@ class MainActivity : AppCompatActivity() {
         }
         newEffect?.let { group.addEffect(it) }
 
-        val cameraSelector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
+        if (lensFacing == CameraSelector.LENS_FACING_BACK) findUltraWide(provider)
+        val uw = ultraWideInfo
+        if (lensFacing != CameraSelector.LENS_FACING_BACK || uw == null) onUltraWide = false
+        val cameraSelector = if (onUltraWide && uw != null) uw.cameraSelector
+        else CameraSelector.Builder().requireLensFacing(lensFacing).build()
         camera = try {
             provider.bindToLifecycle(this, cameraSelector, group.build())
         } catch (t: Throwable) {
@@ -475,7 +479,62 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- zoom
 
-    private val zoomStops = listOf(0.5f, 1f, 2f)
+    /**
+     * Pixels reach the ultrawide either through the main (logical) camera's zoom range going
+     * below 1x, or as a separate back camera. We support both: chips are "effective" zoom
+     * values relative to the main camera, like the stock app.
+     */
+    private var ultraWideInfo: androidx.camera.core.CameraInfo? = null
+    private var onUltraWide = false
+    private var pendingZoom: Float? = null
+    private var mainMinZoom = 1f
+
+    /** Multiplier from this camera's zoom ratio to the main camera's 1x. */
+    private fun zoomBase(): Float =
+        if (onUltraWide) (ultraWideInfo?.intrinsicZoomRatio ?: 0.5f).coerceAtMost(0.95f) else 1f
+
+    private fun findUltraWide(provider: ProcessCameraProvider) {
+        if (ultraWideInfo != null) return
+        try {
+            ultraWideInfo = provider.availableCameraInfos
+                .filter { it.lensFacing == CameraSelector.LENS_FACING_BACK && it.intrinsicZoomRatio < 0.9f }
+                .minByOrNull { it.intrinsicZoomRatio }
+            Log.i(TAG, "Separate ultrawide: ${ultraWideInfo?.intrinsicZoomRatio}")
+        } catch (t: Throwable) {
+            Log.w(TAG, "Could not look for an ultrawide", t)
+        }
+    }
+
+    private fun goToZoom(effective: Float) {
+        val cam = camera ?: return
+        val uw = ultraWideInfo
+        val back = lensFacing == CameraSelector.LENS_FACING_BACK
+        when {
+            // Logical camera handles it, or no separate ultrawide to switch to.
+            back && !onUltraWide && (effective >= 0.99f || mainMinZoom < 0.95f || uw == null) -> {
+                val z = cam.cameraInfo.zoomState.value
+                val r = if (z != null) effective.coerceIn(z.minZoomRatio, z.maxZoomRatio) else effective
+                cam.cameraControl.setZoomRatio(r)
+            }
+            back && !onUltraWide && uw != null -> {
+                onUltraWide = true
+                pendingZoom = effective / zoomBase()
+                bindCamera()
+            }
+            back && onUltraWide && effective >= 0.99f -> {
+                onUltraWide = false
+                pendingZoom = effective
+                bindCamera()
+            }
+            else -> {
+                val z = cam.cameraInfo.zoomState.value
+                val r = effective / zoomBase()
+                cam.cameraControl.setZoomRatio(
+                    if (z != null) r.coerceIn(z.minZoomRatio, z.maxZoomRatio) else r
+                )
+            }
+        }
+    }
 
     private fun setupZoomChips() {
         zoomChips.removeAllViews()
@@ -483,7 +542,17 @@ class MainActivity : AppCompatActivity() {
         val state = cam.cameraInfo.zoomState.value
         val min = state?.minZoomRatio ?: 1f
         val max = state?.maxZoomRatio ?: 1f
-        val stops = zoomStops.filter { it >= min - 0.01f && it <= max + 0.01f }
+        if (!onUltraWide) mainMinZoom = min
+        val back = lensFacing == CameraSelector.LENS_FACING_BACK
+        val wideStop: Float? = when {
+            !back -> null
+            !onUltraWide && min < 0.95f -> min
+            ultraWideInfo != null -> ultraWideInfo!!.intrinsicZoomRatio.coerceAtMost(0.95f)
+            else -> null
+        }
+        val maxEffective = if (onUltraWide) 8f else max * zoomBase()
+        val stops = listOfNotNull(wideStop, 1f, 2f.takeIf { it <= maxEffective + 0.01f })
+        Log.i(TAG, "Zoom range $min..$max ultrawide=$onUltraWide stops=$stops")
         for (stop in stops) {
             val tv = TextView(this).apply {
                 tag = stop
@@ -492,13 +561,24 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(dp(40), dp(32)).apply {
                     marginStart = dp(2); marginEnd = dp(2)
                 }
-                setOnClickListener { cam.cameraControl.setZoomRatio(stop) }
+                setOnClickListener { goToZoom(stop) }
             }
             zoomChips.addView(tv)
         }
         zoomChips.visibility = if (stops.size > 1) View.VISIBLE else View.GONE
         cam.cameraInfo.zoomState.removeObservers(this)
-        cam.cameraInfo.zoomState.observe(this) { z -> updateZoomChips(z.zoomRatio) }
+        cam.cameraInfo.zoomState.observe(this) { z ->
+            // The range can arrive a moment after binding; rebuild chips if it changed.
+            if (abs(z.minZoomRatio - min) > 0.01f || abs(z.maxZoomRatio - max) > 0.01f) {
+                setupZoomChips()
+            } else {
+                updateZoomChips(z.zoomRatio * zoomBase())
+            }
+        }
+        pendingZoom?.let { r ->
+            pendingZoom = null
+            cam.cameraControl.setZoomRatio(r.coerceIn(min, max))
+        }
     }
 
     private fun updateZoomChips(ratio: Float) {
@@ -537,7 +617,15 @@ class MainActivity : AppCompatActivity() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 val cam = camera ?: return false
                 val z = cam.cameraInfo.zoomState.value ?: return false
-                val next = (z.zoomRatio * detector.scaleFactor).coerceIn(z.minZoomRatio, z.maxZoomRatio)
+                val base = zoomBase()
+                val effective = z.zoomRatio * base * detector.scaleFactor
+                val uw = ultraWideInfo
+                if (lensFacing == CameraSelector.LENS_FACING_BACK && uw != null && mainMinZoom >= 0.95f) {
+                    // Hop between the separate ultrawide and the main camera at 1x.
+                    if (!onUltraWide && effective < 0.97f) { goToZoom(uw.intrinsicZoomRatio.coerceAtMost(0.95f)); return true }
+                    if (onUltraWide && effective >= 1.0f) { goToZoom(1f); return true }
+                }
+                val next = (effective / base).coerceIn(z.minZoomRatio, z.maxZoomRatio)
                 cam.cameraControl.setZoomRatio(next)
                 return true
             }
