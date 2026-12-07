@@ -70,17 +70,27 @@ class TestScene(val w: Int, val h: Int) {
      * with shot + read noise, gamma-encoded and JPEG-compressed like the phone's output.
      * [moving] paints a bright square that moves between frames, to check ghosting.
      */
-    fun frame(sx: Float, sy: Float, exposure: Float, shotNoise: Float, readNoise: Float, rnd: Random, moving: Box? = null): ByteArray {
+    fun frame(sx: Float, sy: Float, exposure: Float, shotNoise: Float, readNoise: Float, rnd: Random, moving: Box? = null,
+              rotDeg: Float = 0f, blurPx: Float = 0f): ByteArray {
+        val ca = kotlin.math.cos(Math.toRadians(rotDeg.toDouble())).toFloat(); val sa = kotlin.math.sin(Math.toRadians(rotDeg.toDouble())).toFloat()
+        val cx = w / 2f; val cy = h / 2f
+        // Motion blur: average samples along a horizontal streak of blurPx pixels.
+        val taps = if (blurPx > 0f) maxOf(2, kotlin.math.ceil(blurPx * 2).toInt()) else 1
         val px = IntArray(w * h)
         for (y in 0 until h) for (x in 0 until w) {
-            val fx = x + sx; val fy = y + sy
-            val x0 = floor(fx).toInt().coerceIn(0, w - 2); val y0 = floor(fy).toInt().coerceIn(0, h - 2)
-            val ax = (fx - x0).coerceIn(0f, 1f); val ay = (fy - y0).coerceIn(0f, 1f)
-            fun s(a: FloatArray): Float {
-                val i = y0 * w + x0
-                return (a[i] * (1 - ax) + a[i + 1] * ax) * (1 - ay) + (a[i + w] * (1 - ax) + a[i + w + 1] * ax) * ay
+            var cr = 0f; var cg = 0f; var cb = 0f
+            for (k in 0 until taps) {
+                val bx = if (taps == 1) 0f else blurPx * (k / (taps - 1f) - 0.5f)
+                val fx = cx + (x - cx) * ca - (y - cy) * sa + sx + bx; val fy = cy + (x - cx) * sa + (y - cy) * ca + sy
+                val x0 = floor(fx).toInt().coerceIn(0, w - 2); val y0 = floor(fy).toInt().coerceIn(0, h - 2)
+                val ax = (fx - x0).coerceIn(0f, 1f); val ay = (fy - y0).coerceIn(0f, 1f)
+                fun s(a: FloatArray): Float {
+                    val i = y0 * w + x0
+                    return (a[i] * (1 - ax) + a[i + 1] * ax) * (1 - ay) + (a[i + w] * (1 - ax) + a[i + w + 1] * ax) * ay
+                }
+                cr += s(r); cg += s(g); cb += s(b)
             }
-            var cr = s(r); var cg = s(g); var cb = s(b)
+            cr /= taps; cg /= taps; cb /= taps
             if (moving != null && inBox(x, y, moving)) { cr = 0.95f; cg = 0.9f; cb = 0.2f }
             fun noisy(v: Float): Int {
                 val e = v * exposure
