@@ -385,6 +385,33 @@ object PhotoDeveloper {
         }
     }
 
+    /**
+     * Very smooth areas (lens blur, plain walls) otherwise show JPEG's 8x8 blocks and 8-bit banding.
+     * A faint +-1 level random dither breaks them up; it is invisible as grain.
+     */
+    private fun dither(bmp: Bitmap) {
+        if (!bmp.isMutable || bmp.config != Bitmap.Config.ARGB_8888) return
+        val w = bmp.width; val h = bmp.height
+        val row = IntArray(w)
+        var seed = 0x2545F491
+        for (y in 0 until h) {
+            bmp.getPixels(row, 0, w, 0, y, w, 1)
+            for (x in 0 until w) {
+                // Triangular noise from two cheap random draws, same for R/G/B (no colour speckle).
+                seed = seed xor (seed shl 13); seed = seed xor (seed ushr 17); seed = seed xor (seed shl 5)
+                val n = ((seed and 0xFF) + ((seed ushr 8) and 0xFF) - 255) / 255f
+                val d = if (n > 0.5f) 1 else if (n < -0.5f) -1 else 0
+                if (d == 0) continue
+                val c = row[x]
+                val r = (((c shr 16) and 0xFF) + d).coerceIn(0, 255)
+                val g = (((c shr 8) and 0xFF) + d).coerceIn(0, 255)
+                val b = ((c and 0xFF) + d).coerceIn(0, 255)
+                row[x] = (c and 0xFF000000.toInt()) or (r shl 16) or (g shl 8) or b
+            }
+            bmp.setPixels(row, 0, w, 0, y, w, 1)
+        }
+    }
+
     private fun save(context: Context, bitmap: Bitmap): Uri {
         val name = "TONO_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
         val values = ContentValues().apply {
@@ -396,7 +423,8 @@ object PhotoDeveloper {
         val resolver = context.contentResolver
         val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
             ?: error("Could not create gallery entry")
-        resolver.openOutputStream(uri)!!.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        dither(bitmap)
+        resolver.openOutputStream(uri)!!.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 97, it) }
         values.clear()
         values.put(MediaStore.Images.Media.IS_PENDING, 0)
         resolver.update(uri, values, null, null)
