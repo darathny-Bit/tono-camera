@@ -195,6 +195,7 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
+        loadToneCurve()
         val savedLook = prefs.getString("look", Look.CLASSIC.id)
         look = if (savedLook == FILM_LOOK) FilmLook(recipes.current()) else Look.byId(savedLook)
         flashMode = prefs.getInt("flash", ImageCapture.FLASH_MODE_AUTO)
@@ -491,10 +492,36 @@ class MainActivity : AppCompatActivity() {
     private fun lutFor(l: ColourLook): SingleColorLut =
         lutCache.getOrPut(l.id) { SingleColorLut.createFromCube(l.cube(33)) }
 
+    /**
+     * Viewfinder cube with the tone curve first, then the look (the photo's order). It is a guide:
+     * the viewfinder starts from the phone's own contrasty picture, the photo from a flatter RAW
+     * develop, so the photo comes out a little lighter than this.
+     */
+    private var curveLut: Pair<String, SingleColorLut>? = null
+    private fun lutWithCurve(l: ColourLook): SingleColorLut {
+        val key = l.id + "|" + toneCurve.encode()
+        curveLut?.let { if (it.first == key) return it.second }
+        val lut = toneLut
+        val size = 33; val n = (size - 1).toDouble()
+        val a = DoubleArray(3); val b = DoubleArray(3)
+        val cube = Array(size) { ri -> Array(size) { gi -> IntArray(size) { bi ->
+            ToneCurve.mapRgb(ri / n, gi / n, bi / n, lut, a)
+            if (l.identity) { b[0] = a[0]; b[1] = a[1]; b[2] = a[2] } else l.map(a[0], a[1], a[2], b)
+            fun c8(v: Double) = (v * 255.0 + 0.5).toInt().coerceIn(0, 255)
+            (0xFF shl 24) or (c8(b[0]) shl 16) or (c8(b[1]) shl 8) or c8(b[2])
+        } } }
+        return SingleColorLut.createFromCube(cube).also { curveLut = key to it }
+    }
+
     private fun applyLookToPreview() {
         val e = effect ?: return
         try {
-            e.setEffects(if (look.identity) emptyList() else listOf(lutFor(look)))
+            val withCurve = mode == Mode.PHOTO && look !is FilmLook && !toneCurve.isIdentity
+            e.setEffects(when {
+                withCurve -> listOf(lutWithCurve(look))
+                look.identity -> emptyList()
+                else -> listOf(lutFor(look))
+            })
         } catch (t: Throwable) {
             Log.e(TAG, "Could not apply look", t)
             lookFailed("set look: ${t.javaClass.simpleName}: ${t.message}")
@@ -1346,6 +1373,7 @@ class MainActivity : AppCompatActivity() {
         // The phone's own night mode also takes a few seconds: show the same steady guide.
         val guideJob = if (mode == Mode.NIGHT) startNightGuideTimer() else null
         var arrived = false
+        val curveLut1 = if (mode == Mode.PHOTO) photoToneLut() else null
         val fire = { ic.takePicture(cameraExecutor, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
                 arrived = true
@@ -1360,7 +1388,7 @@ class MainActivity : AppCompatActivity() {
                     try {
                         val (uri, thumb) = PhotoDeveloper.developAndSave(
                             applicationContext, bytes, rotation, mirror, chosenLook, lensShot,
-                            popSigma = Tuning.night.popSigmaSingle,
+                            popSigma = Tuning.night.popSigmaSingle, toneLut = curveLut1,
                         )
                         lensDepthWarning(lensShot)
                         CaptureTimings.saved(shot, uri)
@@ -1499,7 +1527,7 @@ class MainActivity : AppCompatActivity() {
                 busy = false
                 val (uri, thumb) = PhotoDeveloper.developAndSave(
                     applicationContext, bytes, rotation, false, chosenLook, null,
-                    popSigma = Tuning.night.popSigmaSingle,
+                    popSigma = Tuning.night.popSigmaSingle, toneLut = photoToneLut(),
                 )
                 CaptureTimings.saved(shot, uri)
                 lastUri = uri
@@ -1635,7 +1663,7 @@ class MainActivity : AppCompatActivity() {
                         val dev = RawStackDeveloper.develop(mosaic, softHighlights = false, chroma = !big)
                         progress(0.9f)
                         SuperRes.sharpen(dev, Tuning.superRes.rawSharpenAmount)
-                        if (lensShot?.style?.isPlain != false) ToneCurve.applyBitmap(dev, Tuning.night.sCurve)
+                        ToneCurve.applyBitmap(dev, photoToneLut())
                         merged = dev
                         stackStatus = "RAW super-res ${dev.width}x${dev.height} from ${dngs.size} frames"
                     } catch (t: Throwable) {
@@ -1822,10 +1850,11 @@ class MainActivity : AppCompatActivity() {
                         if (rawCrop > 1.05f) developed = cropToZoom(developed, rawCrop)
                         progress(0.7f)
                         val micro = Tuning.night.pop // every shot, Night too (cored by the noise left)
-                        val fusion = when { rich -> Tuning.night.fusionRich; photo -> Tuning.night.fusionPhoto; else -> Tuning.night.fusionNight }
+                        // Fusion lifts shadows; the stronger the curve, the less of it (Darath: moody, not washed out).
+                        val fusion = when { rich -> Tuning.night.fusionRich; photo -> Tuning.night.fusionPhoto * (1f - toneCurve.shadowDepth()); else -> Tuning.night.fusionNight }
                         // S-curve on plain shots; a lens style brings its own rendering.
-                        val curve = if (photo && !rich && lensShot?.style?.isPlain != false) Tuning.night.sCurve else 0f
-                        stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro, fusion, neural = !quick, sCurve = curve) { p -> progress(0.7f + 0.3f * p) }
+                        val curve = if (photo && !rich) photoToneLut() else null
+                        stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro, fusion, neural = !quick, toneLut = curve) { p -> progress(0.7f + 0.3f * p) }
                         stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)" +
                             (if (rawCrop > 1.05f) ", cropped ${"%.2f".format(rawCrop)}x to the zoom" else "") +
                             (if (lensShot != null) ", ${lensShot.style.label}" else "")
@@ -2175,8 +2204,91 @@ class MainActivity : AppCompatActivity() {
         if (wbPicker.translationY != shift) wbPicker.translationY = shift
     }
 
+    /** Darath's tone curve (quick settings, remembered); the moody default until changed. */
+    private var toneCurve: ToneCurve.Curve = ToneCurve.Curve.DEFAULT
+    private var toneLut: FloatArray = ToneCurve.Curve.DEFAULT.lut()
+
+    private fun loadToneCurve() {
+        toneCurve = ToneCurve.Curve.decode(prefs.getString("toneCurve", null)) ?: ToneCurve.Curve.DEFAULT
+        toneLut = toneCurve.lut()
+    }
+
+    private var curvePreviewAt = 0L
+    private fun setToneCurve(c: ToneCurve.Curve, save: Boolean) {
+        toneCurve = c
+        toneLut = c.lut()
+        if (save) prefs.edit().putString("toneCurve", c.encode()).apply()
+        // While dragging, refresh the viewfinder a few times a second (each refresh builds a colour cube).
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (save || now - curvePreviewAt > 150) { curvePreviewAt = now; applyLookToPreview() }
+    }
+
+    /** The curve for a Photo shot, or null when it is a straight line. */
+    private fun photoToneLut(): FloatArray? = if (toneCurve.isIdentity) null else toneLut.copyOf()
+
+    private var curvePanel: View? = null
+
+    /**
+     * Photoshop-style Curves over the viewfinder: drag the points, tap the line to add one, drag a
+     * point out of the box to remove it. The viewfinder shows the curve live; it is saved and used
+     * for every Photo shot until changed.
+     */
+    private fun showCurveEditor() {
+        curvePanel?.let { return }
+        val root = findViewById<ViewGroup>(android.R.id.content)
+        val editor = CurveView(this).apply {
+            curve = toneCurve
+            onChange = { c, done -> setToneCurve(c, save = done) }
+        }
+        fun button(t: String, click: () -> Unit) = TextView(this).apply {
+            text = t; textSize = 14f; setTextColor(0xFFFFFFFF.toInt())
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = ContextCompat.getDrawable(context, R.drawable.bg_chip)
+            setOnClickListener { click() }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { marginEnd = dp(8) }
+        }
+        val title = TextView(this).apply {
+            text = "Curve"; textSize = 15f; setTextColor(0xFFFFFFFF.toInt())
+            setPadding(0, 0, 0, dp(6))
+        }
+        val hint = TextView(this).apply {
+            text = "Drag points. Tap the line to add one; drag a point off the box to remove it. Used for every photo until you change it (not film recipes)."
+            textSize = 11f; setTextColor(0xB3FFFFFF.toInt()); setPadding(0, dp(6), 0, dp(8))
+        }
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(button("Default") { editor.curve = ToneCurve.Curve.DEFAULT; setToneCurve(ToneCurve.Curve.DEFAULT, true) })
+            addView(button("Straight") { editor.curve = ToneCurve.Curve.STRAIGHT; setToneCurve(ToneCurve.Curve.STRAIGHT, true) })
+            addView(button("Done") { closeCurveEditor() })
+        }
+        val size = minOf(resources.displayMetrics.widthPixels - dp(64), dp(300))
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setBackgroundColor(0xD9000000.toInt())
+            isClickable = true
+            addView(title)
+            addView(editor, LinearLayout.LayoutParams(size, size))
+            addView(hint, LinearLayout.LayoutParams(size, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(buttons)
+            elevation = dp(12).toFloat()
+        }
+        root.addView(card, android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+        ).apply { bottomMargin = dp(24) })
+        curvePanel = card
+    }
+
+    private fun closeCurveEditor() {
+        curvePanel?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        curvePanel = null
+    }
+
     private fun setupQuickPanel() {
         findViewById<View>(android.R.id.content).viewTreeObserver.addOnGlobalLayoutListener { stackTopStrip() }
+        findViewById<View>(R.id.btnCurve)?.setOnClickListener { if (curvePanel == null) showCurveEditor() else closeCurveEditor() }
         val panel = findViewById<View>(R.id.quickPanel)
         val more = findViewById<View>(R.id.btnMore)
         more.setOnClickListener {

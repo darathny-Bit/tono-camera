@@ -78,7 +78,7 @@ data class NightParams(
     /** Photo/Rich: request all frames at once so they're taken back to back (false = one by one). */
     val burst: Boolean = false, // all-at-once stalled after the first frame on Darath's phone (build 134-136)
     /** S-curve on plain (no lens style) RAW-stacked photos, 0 = off (ToneCurve). */
-    val sCurve: Float = 0.35f,
+    val sCurve: Float = 0.35f, // unused since build 139: the Curve slider (ToneCurve, pref "curve") sets it
     /** Leica-style micro-contrast pop on every shot except film recipes (MicroPop; 0 = off, 1 = tuned look). */
     val pop: Float = 1.0f,
     /** Noise assumed for the pop where no merge measured it (0..255 units): one frame, and 25/50 MP merges. */

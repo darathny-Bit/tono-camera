@@ -61,6 +61,8 @@ object PhotoDeveloper {
         flash: Boolean = false,
         /** Noise left in the frame (0..255 units) for the micro-contrast pop; null = no pop. */
         popSigma: Float? = null,
+        /** Darath's tone curve (Photo mode, not film recipes). */
+        toneLut: FloatArray? = null,
     ): Pair<Uri, Bitmap> = developLock.withLock { withContext(Dispatchers.Default) {
         val opts = BitmapFactory.Options().apply {
             inMutable = true
@@ -90,6 +92,7 @@ object PhotoDeveloper {
 
         // Flash: black point and S-curve first, so the look starts from a contrasty frame.
         if (flash) applyFlashTone(bitmap)
+        if (toneLut != null && look !is FilmLook) ToneCurve.applyBitmap(bitmap, toneLut)
         if (popSigma != null && look !is FilmLook) applyPop(bitmap, popSigma)
         // Optics first, then the colour look: the lens draws the picture, the look develops it.
         if (lens != null) applyLens(context, bitmap, lens)
