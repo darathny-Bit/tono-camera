@@ -93,6 +93,15 @@ data class SuperResParams(
     /** Frames shifted more than this fraction of the width/height are left out. */
     val maxShiftFraction: Float = 0.03f,
     val sharpenAmount: Float = 0.6f,
+    /** Frames less sharp than this share of the sharpest (handshake blur) are left out. */
+    val minSharpness: Float = 0.75f,
+    /** Local alignment grid (handheld frames turn a little, so one shift isn't right everywhere). */
+    val tilesX: Int = 8,
+    val tilesY: Int = 6,
+    /** Per-pixel motion check vs the reference: full weight up to base + grad * local gradient, none at 2.5x that. */
+    val robustness: Boolean = true,
+    val robustBase: Float = 10f,
+    val robustGrad: Float = 0.5f,
     /** RAW super-res: Gaussian splat width (output px) and sharpening (RAW has no phone sharpening). */
     val rawSplatSigma: Float = 0.6f,
     val rawSharpenAmount: Float = 1.0f,

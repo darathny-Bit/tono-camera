@@ -2171,6 +2171,7 @@ class MainActivity : AppCompatActivity() {
                     "\n\nViewfinder: $lookStatus\nTone curve: $tonemapStatus\nFilm RAW: $rawStatus" +
                     "\nNight/Rich: ${if (rawStackBound) "Tono RAW merge" else if (nightUsesExtension) "phone night mode" else "Tono JPEG merge"}; last: $stackStatus" +
                     "\nProcessing: ${GpuFilters.status}" +
+                    "\nHigh-res (last): ${SuperRes.lastReport}" +
                     "\nWind/motion: now ${"%.3f".format(sceneMotion)}; last: $motionStatus" +
                     "\nNeural denoise: ${NeuralDenoise.status}" +
                     "\nAuto colour (last photo): ${PhotoDeveloper.lastAutoWeights}" +
