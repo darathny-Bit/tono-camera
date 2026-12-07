@@ -105,7 +105,13 @@ class PhotoBurstTest {
 
         // Shoot 5 as fast as the shutter allows: tap again the moment the last burst is captured.
         val start = android.os.SystemClock.elapsedRealtime()
+        // The app holds at most 4 multi-frame shots in its queue (memory), then asks for a moment:
+        // wait for room like a user would, and report how long the shutter was held back.
+        var heldMs = 0L
         repeat(5) { i ->
+            val t0 = android.os.SystemClock.elapsedRealtime()
+            rec.waitFor(if (onEmulator) 120000 else 20000) { runCatching { field<Int>("processingCount") < 4 }.getOrDefault(true) }
+            heldMs += android.os.SystemClock.elapsedRealtime() - t0
             val before = rec.captured.size
             tapShutter()
             assertTrue("Shot ${i + 1}: the burst was never captured", rec.waitFor(15000) { rec.captured.size > before })
@@ -127,7 +133,7 @@ class PhotoBurstTest {
             android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().readLines()
                 .filter { it.isNotBlank() && !it.startsWith("-") }.takeLast(60).forEach { r.info("log: $it") }
         }
-        r.info("idle %.0f MB, peak %.0f MB, all 5 done in %.1f s".format(base, peak, total / 1000.0))
+        r.info("idle %.0f MB, peak %.0f MB, all 5 done in %.1f s, shutter held back %.1f s by the full queue".format(base, peak, total / 1000.0, heldMs / 1000.0))
         if (onEmulator) {
             // The emulator's camera and CPU are far slower than a Pixel; its times are for spotting regressions only.
             r.info("emulator: ${rec.saved.size} of 5 saved, worst ready %.0f ms".format(ready.max()))
