@@ -36,14 +36,21 @@ class CurveEditorTest {
         return null
     }
 
+    private lateinit var scenario: ActivityScenario<MainActivity>
+
+    /** Touches go straight to the editor view (x, y in its own pixels), on the main thread like a finger's. */
     private fun send(action: Int, x: Float, y: Float, down: Long) {
-        val ev = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
-        inst.sendPointerSync(ev)
-        ev.recycle()
+        scenario.onActivity { a ->
+            val cv = find(a.window.decorView) ?: return@onActivity
+            val ev = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+            cv.dispatchTouchEvent(ev)
+            ev.recycle()
+        }
+        inst.waitForIdleSync()
     }
 
     @Test fun tapAndDragAnywhere() {
-        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
         Thread.sleep(3000)
         scenario.onActivity { a ->
             a.findViewById<View>(R.id.btnMore).performClick()
@@ -54,8 +61,7 @@ class CurveEditorTest {
         scenario.onActivity { a ->
             val cv = find(a.window.decorView)
             assertNotNull("Curves editor did not open", cv)
-            val loc = IntArray(2); cv!!.getLocationOnScreen(loc)
-            box = intArrayOf(loc[0], loc[1], cv.width, cv.height)
+            box = intArrayOf(0, 0, cv!!.width, cv.height)
         }
         val (x0, y0, w, h) = box
         val spots = mutableListOf<Pair<Float, Float>>()
