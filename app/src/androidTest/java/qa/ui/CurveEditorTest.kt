@@ -67,17 +67,26 @@ class CurveEditorTest {
         val spots = mutableListOf<Pair<Float, Float>>()
         for (fx in listOf(0.01f, 0.05f, 0.1f, 0.2f, 0.33f, 0.4f, 0.5f, 0.6f, 0.66f, 0.8f, 0.9f, 0.95f, 0.99f))
             for (fy in listOf(0.02f, 0.25f, 0.5f, 0.75f, 0.98f)) spots += fx to fy
-        for ((i, s) in spots.withIndex()) {
-            val x = x0 + s.first * w; val y = y0 + s.second * h
+        fun tap(x: Float, y: Float) {
             val down = SystemClock.uptimeMillis()
             send(MotionEvent.ACTION_DOWN, x, y, down)
-            if (i % 2 == 1) {
-                // Every other spot: drag a little, as a finger does.
-                send(MotionEvent.ACTION_MOVE, x + w * 0.03f, y - h * 0.05f, down)
-                send(MotionEvent.ACTION_MOVE, x + w * 0.05f, y - h * 0.1f, down)
-            }
             send(MotionEvent.ACTION_UP, x, y, down)
-            Thread.sleep(150)
+        }
+        for ((i, s) in spots.withIndex()) {
+            val x = x0 + s.first * w; val y = y0 + s.second * h
+            when (i % 3) {
+                0 -> tap(x, y) // single tap: must change nothing
+                1 -> { tap(x, y); Thread.sleep(80); tap(x, y) } // double-tap: adds (or removes) a dot
+                else -> {
+                    val down = SystemClock.uptimeMillis()
+                    send(MotionEvent.ACTION_DOWN, x, y, down)
+                    send(MotionEvent.ACTION_MOVE, x + w * 0.03f, y - h * 0.05f, down)
+                    send(MotionEvent.ACTION_MOVE, x + w * 0.05f, y - h * 0.1f, down)
+                    send(MotionEvent.ACTION_MOVE, x + w * 0.4f, y + h * 0.8f, down) // off the box
+                    send(MotionEvent.ACTION_UP, x + w * 0.4f, y + h * 0.8f, down)
+                }
+            }
+            Thread.sleep(400) // let the viewfinder take the new curve
             scenario.onActivity { a -> assertFalse("Tono closed after touch $i at $s", a.isFinishing) }
         }
         // Drag a middle point out of the box to remove it, and use the buttons.

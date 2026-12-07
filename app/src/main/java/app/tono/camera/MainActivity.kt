@@ -181,6 +181,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashNote.install(applicationContext)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
         bindViews()
@@ -215,6 +216,7 @@ class MainActivity : AppCompatActivity() {
         setupBottom()
         setupOrientation()
         setupUpdates()
+        showLastCrash()
         setupWhiteBalance()
         setupResolution()
         sensorManager = getSystemService(android.hardware.SensorManager::class.java)
@@ -2213,14 +2215,12 @@ class MainActivity : AppCompatActivity() {
         toneLut = toneCurve.lut()
     }
 
-    private var curvePreviewAt = 0L
     private fun setToneCurve(c: ToneCurve.Curve, save: Boolean) {
         toneCurve = c
         toneLut = c.lut()
         if (save) prefs.edit().putString("toneCurve", c.encode()).apply()
-        // While dragging, refresh the viewfinder a few times a second (each refresh builds a colour cube).
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (save || now - curvePreviewAt > 250) { curvePreviewAt = now; applyLookToPreview() }
+        // The viewfinder updates when the finger lifts (each update builds a new colour cube for the GPU).
+        if (save) applyLookToPreview()
     }
 
     /** The curve for a Photo shot, or null when it is a straight line. */
@@ -2255,7 +2255,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dp(6))
         }
         val hint = TextView(this).apply {
-            text = "Drag points. Tap the line to add one; drag a point off the box to remove it. Used for every photo until you change it (not film recipes)."
+            text = "Drag a dot to move it. Double-tap the line to add a dot; double-tap a dot to remove it. Used for every photo until you change it (not film recipes)."
             textSize = 11f; setTextColor(0xB3FFFFFF.toInt()); setPadding(0, dp(6), 0, dp(8))
         }
         val buttons = LinearLayout(this).apply {
@@ -2264,10 +2264,11 @@ class MainActivity : AppCompatActivity() {
             addView(button("Straight") { editor.curve = ToneCurve.Curve.STRAIGHT; setToneCurve(ToneCurve.Curve.STRAIGHT, true) })
             addView(button("Done") { closeCurveEditor() })
         }
-        val size = minOf(resources.displayMetrics.widthPixels - dp(64), dp(300))
+        // As big as the screen allows (Darath: easier to control by touch).
+        val size = minOf(resources.displayMetrics.widthPixels - dp(24), resources.displayMetrics.heightPixels / 2)
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(dp(4), dp(12), dp(4), dp(12))
             setBackgroundColor(0xD9000000.toInt())
             isClickable = true
             addView(title)
@@ -2279,7 +2280,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(card, android.widget.FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
-        ).apply { bottomMargin = dp(24) })
+        ).apply { bottomMargin = dp(16) })
         curvePanel = card
     }
 
@@ -2299,6 +2300,21 @@ class MainActivity : AppCompatActivity() {
             more.animate().rotation(if (open) 180f else 0f).setDuration(180).start()
             if (open) lookPicker.visibility = View.GONE
         }
+    }
+
+    /** If Tono closed unexpectedly last time, show what happened so Darath can send it to us. */
+    private fun showLastCrash() {
+        val text = CrashNote.takeLast(this) ?: return
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Tono closed unexpectedly last time")
+            .setMessage("Copy this and send it over so it can be fixed:\n\n" + text.take(1500))
+            .setPositiveButton("Copy") { _, _ ->
+                val cm = getSystemService(android.content.ClipboardManager::class.java)
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("Tono crash", text))
+                Toast.makeText(applicationContext, "Copied", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun setupUpdates() {
