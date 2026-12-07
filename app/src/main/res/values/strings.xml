@@ -29,4 +29,6 @@ This version: %1$s</string>
     <string name="aperture">Aperture</string>
     <string name="mode_night">Night</string>
     <string name="night_hold">Hold still…</string>
+    <string name="saving_photos">Saving photos…</string>
+    <string name="saving_channel">Saving photos</string>
 </resources>
