@@ -1373,6 +1373,7 @@ class MainActivity : AppCompatActivity() {
         // The phone's own night mode also takes a few seconds: show the same steady guide.
         val guideJob = if (mode == Mode.NIGHT) startNightGuideTimer() else null
         var arrived = false
+        val curveLut1 = if (mode == Mode.PHOTO) photoToneLut() else null
         val fire = { ic.takePicture(cameraExecutor, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
                 arrived = true
@@ -1387,7 +1388,7 @@ class MainActivity : AppCompatActivity() {
                     try {
                         val (uri, thumb) = PhotoDeveloper.developAndSave(
                             applicationContext, bytes, rotation, mirror, chosenLook, lensShot,
-                            popSigma = Tuning.night.popSigmaSingle,
+                            popSigma = Tuning.night.popSigmaSingle, toneLut = curveLut1,
                         )
                         lensDepthWarning(lensShot)
                         CaptureTimings.saved(shot, uri)
@@ -1526,7 +1527,7 @@ class MainActivity : AppCompatActivity() {
                 busy = false
                 val (uri, thumb) = PhotoDeveloper.developAndSave(
                     applicationContext, bytes, rotation, false, chosenLook, null,
-                    popSigma = Tuning.night.popSigmaSingle,
+                    popSigma = Tuning.night.popSigmaSingle, toneLut = photoToneLut(),
                 )
                 CaptureTimings.saved(shot, uri)
                 lastUri = uri
