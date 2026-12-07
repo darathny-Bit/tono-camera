@@ -373,6 +373,58 @@ object RawSuperRes {
         return (bx + fx) to (by + fy)
     }
 
+    /**
+     * Motion check for one frame, per grey pixel of the reference: the 3x3 mean |difference| between
+     * the reference and the frame (sampled at its sub-pixel shift) is compared with the difference
+     * that noise and the leftover sub-pixel misalignment at edges would explain. The noise scale is
+     * calibrated on the frame itself (median, capped at 1.5x the 25% quantile, as in RawMerge), so a
+     * person who moved between frames comes from the reference frame only instead of ghosting.
+     */
+    internal suspend fun motionWeights(rg: RawMerge.Grey, g: RawMerge.Grey, gx: Float, gy: Float, floor: Float): FloatArray = coroutineScope {
+        val w = rg.w; val h = rg.h
+        val d = FloatArray(w * h)
+        val parts = Runtime.getRuntime().availableProcessors().coerceAtLeast(2) * 2
+        val rowsPer = (h + parts - 1) / parts
+        val ix = kotlin.math.floor(gx).toInt(); val iy = kotlin.math.floor(gy).toInt()
+        val ax = gx - ix; val ay = gy - iy
+        (0 until parts).map { p -> async {
+            for (y in p * rowsPer until minOf(h, (p + 1) * rowsPer)) {
+                val y0 = (y + iy).coerceIn(0, h - 1); val y1 = (y + iy + 1).coerceIn(0, h - 1)
+                for (x in 0 until w) {
+                    val x0 = (x + ix).coerceIn(0, w - 1); val x1 = (x + ix + 1).coerceIn(0, w - 1)
+                    val top = g.v[y0 * w + x0] * (1 - ax) + g.v[y0 * w + x1] * ax
+                    val bot = g.v[y1 * w + x0] * (1 - ax) + g.v[y1 * w + x1] * ax
+                    d[y * w + x] = abs(top * (1 - ay) + bot * ay - rg.v[y * w + x])
+                }
+            }
+        } }.awaitAll()
+        val tp = Tuning.superRes
+        val r = FloatArray(w * h)
+        (0 until parts).map { p -> async {
+            for (y in p * rowsPer until minOf(h, (p + 1) * rowsPer)) {
+                val ym = maxOf(y - 1, 0); val yp = minOf(y + 1, h - 1)
+                for (x in 0 until w) {
+                    val xm = maxOf(x - 1, 0); val xp = minOf(x + 1, w - 1)
+                    val mad = (d[ym * w + xm] + d[ym * w + x] + d[ym * w + xp] + d[y * w + xm] + d[y * w + x] +
+                        d[y * w + xp] + d[yp * w + xm] + d[yp * w + x] + d[yp * w + xp]) / 9f
+                    val c = rg.v[y * w + x]
+                    val grad = (abs(rg.v[y * w + xp] - rg.v[y * w + xm]) + abs(rg.v[yp * w + x] - rg.v[ym * w + x])) * 0.5f
+                    val noise = sqrt(c.coerceAtLeast(0f) * 0.5f + floor * floor * 0.25f)
+                    r[y * w + x] = mad / (noise + tp.rawRobustGrad * grad).coerceAtLeast(1e-3f)
+                }
+            }
+        } }.awaitAll()
+        // Calibrate: most of the frame is static, so a low quantile of the ratio is "noise".
+        val n = w * h; val m = minOf(20_000, n)
+        val sample = FloatArray(m) { r[(it.toLong() * n / m).toInt()] }
+        sample.sort()
+        val low = sample[(sample.size * 0.25f).toInt().coerceIn(0, sample.size - 1)]
+        val med = minOf(sample[sample.size / 2], low * 1.5f).coerceAtLeast(1e-3f)
+        val lo = Tuning.night.pixelLo; val hi = Tuning.night.pixelHi
+        for (i in r.indices) r[i] = ((hi - r[i] / med) / (hi - lo)).coerceIn(0f, 1f)
+        r
+    }
+
     suspend fun merge(files: List<java.io.File>, scale: Float, onProgress: (Float) -> Unit = {}): RawImage = withContext(Dispatchers.Default) {
         val ref = RawMerge.read(files[0])
         val w = ref.width; val h = ref.height
@@ -389,9 +441,13 @@ object RawSuperRes {
             val raw = if (fi == 0) ref else try { RawMerge.read(f) } catch (t: Throwable) { Log.w(TAG, "frame $fi unreadable", t); continue }
             if (raw.width != w || raw.height != h) continue
             // Shift in sensor pixels (grey pixels are 2x2 blocks).
-            val (gx, gy) = if (fi == 0) 0f to 0f else shift(rg, rs, RawMerge.grey(raw))
+            val fg = if (fi == 0) rg else RawMerge.grey(raw)
+            val (gx, gy) = if (fi == 0) 0f to 0f else shift(rg, rs, fg)
             val dx = 2 * gx; val dy = 2 * gy
             if (abs(dx) > w * tp.maxShiftFraction * 2 || abs(dy) > h * tp.maxShiftFraction * 2) continue
+            // Per-pixel motion check against the reference (people moving between frames).
+            val mw = if (fi == 0 || !tp.rawRobust) null else motionWeights(rg, fg, gx, gy, range * 0.01f)
+            val gw = rg.w; val gh = rg.h
             used++
             coroutineScope {
                 val parts = Runtime.getRuntime().availableProcessors().coerceAtLeast(2) * 2
@@ -408,6 +464,10 @@ object RawSuperRes {
                                 val pc = ((y and 1) shl 1) or (x and 1)
                                 val colour = raw.cfa[pc]
                                 val v = (raw.data[o + x].toInt() and 0xFFFF) - raw.black[pc]
+                                // Where this frame moved against the reference, its samples count less or not at all.
+                                val mot = if (mw == null) 1f else
+                                    mw[(((y - dy) * 0.5f).toInt().coerceIn(0, gh - 1)) * gw + ((x - dx) * 0.5f).toInt().coerceIn(0, gw - 1)]
+                                if (mot == 0f) continue
                                 val fx = (x - dx + 0.5f) * scale - 0.5f
                                 val X0 = kotlin.math.floor(fx).toInt() - 1; val Y0 = kotlin.math.floor(fy).toInt() - 1
                                 for (Y in Y0..Y0 + 3) {
@@ -421,7 +481,7 @@ object RawSuperRes {
                                         val ddx = X - fx
                                         val wx = exp(-ddx * ddx * inv2s2)
                                         if (wx < 0.01f) continue
-                                        val wt = wx * wy
+                                        val wt = wx * wy * mot
                                         val i = Y * ow + X
                                         sum[i] += wt * v
                                         wsum[i] = (wsum[i] + (wt * 512f).toInt()).coerceAtMost(32767).toShort()
