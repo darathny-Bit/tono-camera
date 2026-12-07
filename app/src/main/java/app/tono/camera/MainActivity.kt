@@ -2220,7 +2220,7 @@ class MainActivity : AppCompatActivity() {
         if (save) prefs.edit().putString("toneCurve", c.encode()).apply()
         // While dragging, refresh the viewfinder a few times a second (each refresh builds a colour cube).
         val now = android.os.SystemClock.elapsedRealtime()
-        if (save || now - curvePreviewAt > 150) { curvePreviewAt = now; applyLookToPreview() }
+        if (save || now - curvePreviewAt > 250) { curvePreviewAt = now; applyLookToPreview() }
     }
 
     /** The curve for a Photo shot, or null when it is a straight line. */
@@ -2238,7 +2238,9 @@ class MainActivity : AppCompatActivity() {
         val root = findViewById<ViewGroup>(android.R.id.content)
         val editor = CurveView(this).apply {
             curve = toneCurve
-            onChange = { c, done -> setToneCurve(c, save = done) }
+            onChange = { c, done ->
+                try { setToneCurve(c, save = done) } catch (t: Throwable) { Log.e(TAG, "Curve update failed", t) }
+            }
         }
         fun button(t: String, click: () -> Unit) = TextView(this).apply {
             text = t; textSize = 14f; setTextColor(0xFFFFFFFF.toInt())

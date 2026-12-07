@@ -67,7 +67,17 @@ class CurveView(context: Context) : View(context) {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(e: MotionEvent): Boolean {
+    override fun onTouchEvent(e: MotionEvent): Boolean = try {
+        handleTouch(e)
+    } catch (t: Throwable) {
+        // A bad edit must never close the camera: drop it and keep the last good curve.
+        android.util.Log.e("TonoCurve", "touch failed", t)
+        xs = curve.xs.toMutableList(); ys = curve.ys.toMutableList(); active = -1
+        invalidate()
+        true
+    }
+
+    private fun handleTouch(e: MotionEvent): Boolean {
         val x = (e.x / width); val y = 1f - (e.y / height)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -79,8 +89,11 @@ class CurveView(context: Context) : View(context) {
                     if (d < bd) { bd = d; best = i }
                 }
                 if (best < 0 && x > 0.02f && x < 0.98f && xs.none { abs(it - x) < 0.04f }) {
+                    // The new point sits on the line as it is now: read it before changing the lists
+                    // (reading it after adding x crashed: one more x than y).
+                    val onLine = current().at(x)
                     val k = xs.indexOfFirst { it > x }.let { if (it < 0) xs.size else it }
-                    xs.add(k, x.coerceIn(0f, 1f)); ys.add(k, current().at(x))
+                    xs.add(k, x.coerceIn(0f, 1f)); ys.add(k, onLine)
                     best = k
                     performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 }
@@ -106,8 +119,9 @@ class CurveView(context: Context) : View(context) {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (active >= 0 && leaving) { xs.removeAt(active); ys.removeAt(active); performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
                 active = -1; leaving = false
-                onChange?.invoke(current(), true)
-                invalidate()
+                val done = current()
+                curve = done
+                onChange?.invoke(done, true)
                 return true
             }
         }
