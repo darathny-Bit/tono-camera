@@ -1553,7 +1553,7 @@ class MainActivity : AppCompatActivity() {
                         val developed = RawStackDeveloper.develop(merged, softHighlights = !quick)
                         rotation = RawStackDeveloper.turnOf(merged)
                         progress(0.7f)
-                        val micro = if (quick) Tuning.night.microContrast else 0f
+                        val micro = if (quick) Tuning.night.pop else 0f
                         val fusion = when { rich -> Tuning.night.fusionRich; photo -> Tuning.night.fusionPhoto; else -> Tuning.night.fusionNight }
                         stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro, fusion, neural = !quick) { p -> progress(0.7f + 0.3f * p) }
                         stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)"

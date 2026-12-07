@@ -355,14 +355,12 @@ object NightMerge {
         }
 
         if (micro > 0f) {
-            // Micro-contrast: small-radius local contrast on the mid-tones (texture, not edges).
-            System.arraycopy(yP, 0, s1, 0, n)
-            boxBlur(s1, w, h, (maxOf(w, h) / 400).coerceIn(4, 12))
-            for (i in 0 until n) {
-                val y = yP[i] / 255f
-                val mid = (4f * y * (1f - y)).coerceIn(0f, 1f)
-                yP[i] += micro * mid * (yP[i] - s1[i])
-            }
+            // Leica-style micro-contrast pop: three edge-aware texture bands, capped so outlines
+            // don't halo, cored by the noise, with slightly deeper shadows (see MicroPop).
+            MicroPop.apply(yP, cb, cr, w, h, micro, sigma, MicroPop.Guided { src, out, ww, hh, r, eps ->
+                guidedAny(src, out, s2, ww, hh, r, 0f, eps) // s2 is free here: CPU scratch
+            })
+            onProgress(0.94f)
         }
 
         // Sharpen: unsharp mask radius 2 on detail clearly above the noise only.

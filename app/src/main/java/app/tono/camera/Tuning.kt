@@ -61,10 +61,13 @@ data class NightParams(
     val hdrBaseEps: Float = 0.04f,
     val richLocalContrast: Float = 0.3f,
     val richChroma: Float = 1.06f,
-    /** Small-radius local contrast for Photo and Rich. */
-    val microContrast: Float = 0.40f,
-    /** Exposure-fusion local tone mapping strength (0 = off). HDR toggle uses its own stronger map. */
-    val fusionPhoto: Float = 0.5f,
+    /** Leica-style micro-contrast pop for standard Photo shots (MicroPop; 0 = off, 1 = tuned look). */
+    val pop: Float = 1.0f,
+    /**
+     * Exposure-fusion local tone mapping strength (0 = off). HDR toggle uses its own stronger map.
+     * Photo keeps it low so shadows stay deep (Darath chose the Leica-style pop as the default).
+     */
+    val fusionPhoto: Float = 0.25f,
     val fusionRich: Float = 0.7f,
     val fusionNight: Float = 0.6f,
     /** Tone fusion: guided-fit eps (smaller = gain hugs edges more), darkening share and floor. */
