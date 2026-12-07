@@ -75,7 +75,16 @@ Synthetic photos with exactly known depth go through the same code as real photo
 | Bokeh disc roundness toward the corner | Lumen ≥ 0.88, Nocturne ≥ 0.86; round in the centre and stopped down |
 | Bokeh disc edge brightness vs its middle | x0.65 to x0.95 for both (soft edge, no bright ring) |
 | Lens step on a 12 MP photo | ≤ 6 s on the CI machine (the depth model is extra) |
+| Lens step on a 50 MP photo | ≤ 15 s on the CI machine |
 
 There are no LUX output files to compare against pixel for pixel, so "how close" is measured
 against the real lenses those styles are modelled on. A side-by-side with an iPhone running LUX
 is the remaining check; the character numbers in `LensStyle.kt` are the knobs to turn after one.
+
+## 25 and 50 MP
+
+Lens styles work with the 25 and 50 MP settings. The high-resolution picture is built from several
+frames (SuperRes) at the lens's framing, then the lens step runs on it: depth is estimated on a small
+upright copy and stretched, the blur is planned at the working size, and only the final blend runs at
+full size, so the bokeh looks the same as at 12 MP. While the frames are taken the Night guide (ring,
+countdown, centre dot) is shown.

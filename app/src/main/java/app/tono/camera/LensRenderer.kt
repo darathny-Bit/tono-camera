@@ -39,6 +39,40 @@ object LensRenderer {
     /** Relative inverse depth: larger = nearer, 0 = infinitely far. Any scale. */
     class DepthMap(val data: FloatArray, val width: Int, val height: Int)
 
+    /**
+     * Large photos stay in the sensor's orientation and are turned by an EXIF tag. The depth model and
+     * the tapped focus point belong to the upright picture, so these two bring them back to the
+     * stored orientation. [turn] is the clockwise turn (0, 90, 180, 270) that makes the stored
+     * picture upright.
+     */
+    fun toStored(upright: DepthMap, turn: Int): DepthMap {
+        val uw = upright.width; val uh = upright.height
+        val t = ((turn % 360) + 360) % 360
+        if (t == 0) return upright
+        val w = if (t == 180) uw else uh
+        val h = if (t == 180) uh else uw
+        val out = FloatArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            out[y * w + x] = when (t) {
+                90 -> upright.data[x * uw + (uw - 1 - y)]
+                180 -> upright.data[(uh - 1 - y) * uw + (uw - 1 - x)]
+                else -> upright.data[(uh - 1 - x) * uw + y]
+            }
+        }
+        return DepthMap(out, w, h)
+    }
+
+    fun toStored(shot: LensShot, turn: Int): LensShot {
+        val fx = shot.focusX; val fy = shot.focusY
+        if (fx == null || fy == null) return shot
+        return when (((turn % 360) + 360) % 360) {
+            90 -> shot.copy(focusX = fy, focusY = 1f - fx)
+            180 -> shot.copy(focusX = 1f - fx, focusY = 1f - fy)
+            270 -> shot.copy(focusX = 1f - fy, focusY = fx)
+            else -> shot
+        }
+    }
+
     /** Where the focus plane sits in the depth map and how depth-map units turn into dioptres. */
     class FocusPlan(
         val focusDepth: Float,

@@ -29,6 +29,7 @@ class LensSpec(
         /** Largest share of full contrast lost between two neighbouring 16-row bands of a receding floor. */
         const val MAX_ROLL_OFF_STEP = 0.36
         const val MAX_RENDER_MS = 6000L
+        const val MAX_RENDER_MS_50MP = 15000L
 
         private val specs = mapOf(
             // Modern aspherical 28 mm f/1.4: crisp wide open, calm soft-edged discs.

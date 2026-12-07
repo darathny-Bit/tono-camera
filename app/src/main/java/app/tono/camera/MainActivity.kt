@@ -1292,15 +1292,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** How long one high-res frame took last time, for the guide's countdown. */
+    private var superFrameMs = 350L
+
     /** High resolution from several handheld frames (see SuperRes). */
     private fun takeSuperResPhoto(ic: ImageCapture) {
         busy = true
         val shot = CaptureTimings.shutterPressed()
         val chosenLook = look
+        val lensShot = currentLensShot()
+        lensDepthWarning(lensShot)
         blink()
+        // The same guide as Night: ring, countdown and the dot to keep centred while the frames are taken.
+        val count = superFrames()
+        showNightGuide()
+        nightGuide.secondsLeft = ((count * superFrameMs + 999) / 1000).toInt().coerceAtLeast(1)
         countdown.textSize = 26f
-        countdown.text = getString(R.string.night_hold)
-        countdown.visibility = View.VISIBLE
         lifecycleScope.launch {
             try {
                 val frames = ArrayList<ByteArray>()
@@ -1308,8 +1315,8 @@ class MainActivity : AppCompatActivity() {
                 val useRaw = rawStackBound && ic.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG
                 val dir = java.io.File(java.io.File(cacheDir, "stack"), "sr_" + System.nanoTime()).apply { mkdirs() }
                 var rotation = 0
-                val count = superFrames()
                 val scale = superScale()
+                val began = android.os.SystemClock.elapsedRealtime()
                 for (i in 0 until count) {
                     if (useRaw) {
                         val dng = java.io.File(dir, "${frames.size}.dng")
@@ -1323,9 +1330,14 @@ class MainActivity : AppCompatActivity() {
                         frames.add(bytes)
                     }
                     shutter.progress = 0.5f * (i + 1) / count
+                    superFrameMs = (android.os.SystemClock.elapsedRealtime() - began) / (i + 1)
+                    nightGuide.progress = (i + 1f) / count
+                    nightGuide.secondsLeft = (((count - i - 1) * superFrameMs + 999) / 1000).toInt().coerceAtLeast(1)
                 }
                 CaptureTimings.captured(shot)
+                endNightGuide()
                 countdown.text = "Processing…"
+                countdown.visibility = View.VISIBLE
                 val progress: (Float) -> Unit = { p -> runOnUiThread { shutter.progress = 0.5f + 0.5f * p } }
                 var merged: android.graphics.Bitmap? = null
                 if (useRaw) {
@@ -1355,13 +1367,14 @@ class MainActivity : AppCompatActivity() {
                 countdown.textSize = 96f
                 shutterTick()
                 val (uri, thumb) = PhotoDeveloper.developStackedAndSave(
-                    applicationContext, merged!!, frames[0], rotation, false, chosenLook
+                    applicationContext, merged!!, frames[0], rotation, false, chosenLook, lensShot
                 )
                 CaptureTimings.saved(shot, uri)
                 lastUri = uri
                 showThumb(thumb)
             } catch (t: Throwable) {
                 Log.e(TAG, "High-res capture failed", t)
+                endNightGuide()
                 shutter.progress = -1f
                 countdown.visibility = View.GONE
                 countdown.textSize = 96f
@@ -2066,8 +2079,8 @@ class MainActivity : AppCompatActivity() {
 
     /** No full-sensor route: build the extra resolution from several frames instead. */
     private fun superResActive(): Boolean =
-        mode == Mode.PHOTO && (midRes() || (resLevel() == 2 && maxRes == null)) && maxResCheckedFor != null &&
-            activeLens() == null && lens == Lens.MAIN && lensFacing == CameraSelector.LENS_FACING_BACK &&
+        mode == Mode.PHOTO && (midRes() || (resLevel() == 2 && (maxRes == null || activeLens() != null))) &&
+            maxResCheckedFor != null && lens == Lens.MAIN && lensFacing == CameraSelector.LENS_FACING_BACK &&
             look !is FilmLook
 
     private fun checkMaxRes() {
@@ -2102,7 +2115,6 @@ class MainActivity : AppCompatActivity() {
         if (pendingResToast) {
             pendingResToast = false
             val note = when {
-                hiResWanted() && activeLens() != null -> " (lens styles use the standard size)"
                 superResActive() -> ", built from ${superFrames()} frames (hold still for a moment)"
                 else -> ""
             }

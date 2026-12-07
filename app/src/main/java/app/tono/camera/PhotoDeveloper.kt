@@ -108,6 +108,7 @@ object PhotoDeveloper {
         rotationDegrees: Int,
         mirror: Boolean,
         look: ColourLook,
+        lens: LensShot? = null,
     ): Pair<Uri, Bitmap> = developLock.withLock { withContext(Dispatchers.Default) {
         var bitmap = stacked
         val exifRotation = try {
@@ -124,10 +125,12 @@ object PhotoDeveloper {
             if (rotated !== bitmap) bitmap.recycle()
             bitmap = rotated
         }
+        // The lens draws on the stored pixels; a picture turned by its EXIF tag tells it which way is up.
+        if (lens != null) applyLens(context, bitmap, lens, if (turnInExif) turn else 0)
         if (!look.identity) applyCube(bitmap, cubeForPhoto(look, bitmap), LUT_SIZE)
         if (look is FilmLook) applyTexture(bitmap, look.recipe, 0.0)
         val uri = save(context, bitmap)
-        copyExif(context, exifJpeg, uri, null, if (turnInExif) turn else 0)
+        copyExif(context, exifJpeg, uri, lens, if (turnInExif) turn else 0)
         var thumb = Bitmap.createScaledBitmap(bitmap, 240, 240 * bitmap.height / bitmap.width, true)
         bitmap.recycle()
         if (turnInExif) {
@@ -245,11 +248,20 @@ object PhotoDeveloper {
     }
 
     /** Depth of field, bokeh, corner darkening and glow of a simulated lens. */
-    private suspend fun applyLens(context: Context, bitmap: Bitmap, lens: LensShot) = coroutineScope {
+    private suspend fun applyLens(context: Context, bitmap: Bitmap, lensUpright: LensShot, turn: Int = 0) = coroutineScope {
         val started = android.os.SystemClock.elapsedRealtime()
         val w = bitmap.width
         val h = bitmap.height
-        val depth = DepthEstimator.estimate(context, bitmap)
+        val lens = LensRenderer.toStored(lensUpright, turn)
+        val depth = if (turn == 0) DepthEstimator.estimate(context, bitmap) else {
+            // The depth model wants an upright picture: turn a small copy, then turn its answer back.
+            val k = 1036f / maxOf(w, h)
+            val m = Matrix().apply { postScale(k, k); postRotate(turn.toFloat()) }
+            val upright = Bitmap.createBitmap(bitmap, 0, 0, w, h, m, true)
+            val d = DepthEstimator.estimate(context, upright)
+            upright.recycle()
+            d?.let { LensRenderer.toStored(it, turn) }
+        }
         val depthMs = android.os.SystemClock.elapsedRealtime() - started
         val (ww, wh) = LensRenderer.workSize(w, h)
         val small = Bitmap.createScaledBitmap(bitmap, ww, wh, true)
