@@ -1635,7 +1635,7 @@ class MainActivity : AppCompatActivity() {
                         val dev = RawStackDeveloper.develop(mosaic, softHighlights = false, chroma = !big)
                         progress(0.9f)
                         SuperRes.sharpen(dev, Tuning.superRes.rawSharpenAmount)
-                        if (lensShot?.style?.isPlain != false) ToneCurve.applyBitmap(dev, Tuning.night.sCurve)
+                        ToneCurve.applyBitmap(dev, curveStrength())
                         merged = dev
                         stackStatus = "RAW super-res ${dev.width}x${dev.height} from ${dngs.size} frames"
                     } catch (t: Throwable) {
@@ -1822,9 +1822,10 @@ class MainActivity : AppCompatActivity() {
                         if (rawCrop > 1.05f) developed = cropToZoom(developed, rawCrop)
                         progress(0.7f)
                         val micro = Tuning.night.pop // every shot, Night too (cored by the noise left)
-                        val fusion = when { rich -> Tuning.night.fusionRich; photo -> Tuning.night.fusionPhoto; else -> Tuning.night.fusionNight }
+                        // Fusion lifts shadows; the stronger the curve, the less of it (Darath: moody, not washed out).
+                        val fusion = when { rich -> Tuning.night.fusionRich; photo -> Tuning.night.fusionPhoto * (1f - curveStrength()); else -> Tuning.night.fusionNight }
                         // S-curve on plain shots; a lens style brings its own rendering.
-                        val curve = if (photo && !rich && lensShot?.style?.isPlain != false) Tuning.night.sCurve else 0f
+                        val curve = if (photo && !rich) curveStrength() else 0f
                         stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro, fusion, neural = !quick, sCurve = curve) { p -> progress(0.7f + 0.3f * p) }
                         stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)" +
                             (if (rawCrop > 1.05f) ", cropped ${"%.2f".format(rawCrop)}x to the zoom" else "") +
@@ -2175,8 +2176,49 @@ class MainActivity : AppCompatActivity() {
         if (wbPicker.translationY != shift) wbPicker.translationY = shift
     }
 
+    /** Tone curve strength 0..1 from the quick-settings Curve slider (remembered). */
+    private fun curveStrength(): Float = prefs.getInt("curve", ToneCurve.DEFAULT_PERCENT).coerceIn(0, 100) / 100f
+
+    private fun updateCurveButton() {
+        findViewById<TextView>(R.id.btnCurve)?.text = "S ${prefs.getInt("curve", ToneCurve.DEFAULT_PERCENT)}"
+    }
+
+    /** The Curve slider: 0 = flat (the old lifted shadows), 100 = deepest, moodiest blacks. */
+    private fun showCurveDialog() {
+        val pad = dp(20).toInt()
+        val label = TextView(this).apply { setTextColor(0xFFFFFFFF.toInt()); textSize = 15f }
+        val hint = TextView(this).apply {
+            setTextColor(0xB3FFFFFF.toInt()); textSize = 12f
+            text = "Deeper shadows and blacks to the right; flatter, brighter shadows to the left. Applies to photos you take next (not film recipes)."
+        }
+        val seek = SeekBar(this).apply { max = 100; progress = prefs.getInt("curve", ToneCurve.DEFAULT_PERCENT) }
+        fun show(v: Int) { label.text = "Curve: $v" + if (v == ToneCurve.DEFAULT_PERCENT) " (default)" else "" }
+        show(seek.progress)
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar, progress: Int, fromUser: Boolean) {
+                show(progress)
+                prefs.edit().putInt("curve", progress).apply()
+                updateCurveButton()
+            }
+            override fun onStartTrackingTouch(s: SeekBar) {}
+            override fun onStopTrackingTouch(s: SeekBar) {}
+        })
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad / 2)
+            addView(label); addView(seek); addView(hint)
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setView(box)
+            .setPositiveButton("Done", null)
+            .setNeutralButton("Default") { _, _ -> prefs.edit().putInt("curve", ToneCurve.DEFAULT_PERCENT).apply(); updateCurveButton() }
+            .show()
+    }
+
     private fun setupQuickPanel() {
         findViewById<View>(android.R.id.content).viewTreeObserver.addOnGlobalLayoutListener { stackTopStrip() }
+        findViewById<View>(R.id.btnCurve)?.setOnClickListener { showCurveDialog() }
+        updateCurveButton()
         val panel = findViewById<View>(R.id.quickPanel)
         val more = findViewById<View>(R.id.btnMore)
         more.setOnClickListener {
