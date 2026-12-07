@@ -409,6 +409,18 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="@id/shutter" />
 
+    <!-- Spins while photos are still being processed in the background -->
+    <ProgressBar
+        android:id="@+id/processingBadge"
+        style="?android:attr/progressBarStyleSmall"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:elevation="6dp"
+        android:indeterminateTint="#FFF2C879"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="@id/thumbnail"
+        app:layout_constraintTop_toTopOf="@id/thumbnail" />
+
     <app.tono.camera.ShutterButton
         android:id="@+id/shutter"
         android:layout_width="80dp"

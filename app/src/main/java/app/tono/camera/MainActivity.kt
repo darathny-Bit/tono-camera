@@ -1197,6 +1197,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun takePhoto() {
         val ic = imageCapture ?: return
+        if (queueFull()) return
         if (mode == Mode.NIGHT && !nightUsesExtension) {
             takeNightStack(ic)
             return
@@ -1238,6 +1239,7 @@ class MainActivity : AppCompatActivity() {
                 val bytes = try { jpegBytes(image) } finally { image.close() }
                 // Ready for the next shot while this one is developed and saved.
                 runOnUiThread { busy = false }
+                processing(+1)
                 lifecycleScope.launch {
                     try {
                         val (uri, thumb) = PhotoDeveloper.developAndSave(
@@ -1250,6 +1252,8 @@ class MainActivity : AppCompatActivity() {
                     } catch (t: Throwable) {
                         Log.e(TAG, "Save failed", t)
                         Toast.makeText(this@MainActivity, "Couldn't save photo", Toast.LENGTH_SHORT).show()
+                    } finally {
+                        processing(-1)
                     }
                 }
             }
@@ -1331,6 +1335,7 @@ class MainActivity : AppCompatActivity() {
         nightGuide.secondsLeft = ((count * superFrameMs + 999) / 1000).toInt().coerceAtLeast(1)
         countdown.textSize = 26f
         var restoreZoom: Float? = null
+        var queued = false
         lifecycleScope.launch {
             try {
                 val frames = ArrayList<ByteArray>()
@@ -1375,10 +1380,18 @@ class MainActivity : AppCompatActivity() {
                 CaptureTimings.captured(shot)
                 endNightGuide()
                 restoreZoom?.let { cam0()?.cameraControl?.setZoomRatio(it) }; restoreZoom = null
-                countdown.text = "Processing…"
-                countdown.visibility = View.VISIBLE
-                val progress: (Float) -> Unit = { p -> runOnUiThread { shutter.progress = 0.5f + 0.5f * p } }
+                // Ready for the next shot; the merge waits its turn in the background.
+                shutterTick()
+                countdown.visibility = View.GONE
+                countdown.textSize = 96f
+                shutter.progress = -1f
+                busy = false
+                processing(+1)
+                queued = true
+                val progress: (Float) -> Unit = { }
+                stackLock.lock()
                 var merged: android.graphics.Bitmap? = null
+                try {
                 if (useRaw) {
                     try {
                         val mosaic = RawSuperRes.merge(dngs, scale) { p -> progress(0.6f * p) }
@@ -1408,18 +1421,18 @@ class MainActivity : AppCompatActivity() {
                     if (merged !== full) full.recycle()
                     SuperRes.lastReport += "; cropped ${"%.2f".format(crop)}x to ${cw}x$ch"
                 }
-                busy = false
-                shutter.progress = -1f
-                countdown.visibility = View.GONE
-                countdown.textSize = 96f
-                shutterTick()
+                } finally {
+                    stackLock.unlock()
+                }
                 val (uri, thumb) = PhotoDeveloper.developStackedAndSave(
                     applicationContext, merged!!, frames[0], rotation, false, chosenLook, lensShot
                 )
                 CaptureTimings.saved(shot, uri)
                 lastUri = uri
                 showThumb(thumb)
+                if (queued) { processing(-1); queued = false }
             } catch (t: Throwable) {
+                if (queued) { processing(-1); queued = false }
                 Log.e(TAG, "High-res capture failed", t)
                 endNightGuide()
                 restoreZoom?.let { cam0()?.cameraControl?.setZoomRatio(it) }
@@ -1459,6 +1472,7 @@ class MainActivity : AppCompatActivity() {
             showNightGuide()
         }
         var manualPlan: String? = null
+        var queued = false
         lifecycleScope.launch {
             try {
                 if (!quick) {
@@ -1517,17 +1531,12 @@ class MainActivity : AppCompatActivity() {
                 endNightGuide()
                 cam?.cameraControl?.setExposureCompensationIndex(priorIndex)
                 shutterTick()
-                if (photo) {
-                    // Ready for the next shot straight away; merges run one at a time in the background.
-                    shutter.progress = -1f
-                    busy = false
-                } else {
-                    countdown.textSize = 22f
-                    countdown.text = "Processing…"
-                    countdown.visibility = View.VISIBLE
-                    shutter.progress = 0f
-                }
-                val progress: (Float) -> Unit = { p -> if (!photo) runOnUiThread { shutter.progress = p } }
+                // Ready for the next shot straight away; merges run one at a time in the background.
+                shutter.progress = -1f
+                busy = false
+                processing(+1)
+                queued = true
+                val progress: (Float) -> Unit = { }
                 stackLock.lock()
                 var stacked: android.graphics.Bitmap? = null
                 try {
@@ -1557,19 +1566,15 @@ class MainActivity : AppCompatActivity() {
                 } finally {
                     stackLock.unlock()
                 }
-                if (!photo) {
-                    shutter.progress = -1f
-                    countdown.visibility = View.GONE
-                    countdown.textSize = 96f
-                    busy = false
-                }
                 val (uri, thumb) = PhotoDeveloper.developStackedAndSave(
                     applicationContext, stacked!!, frames[0], rotation, mirror, chosenLook
                 )
                 CaptureTimings.saved(shot, uri)
                 lastUri = uri
                 showThumb(thumb)
+                if (queued) { processing(-1); queued = false }
             } catch (t: Throwable) {
+                if (queued) { processing(-1); queued = false }
                 Log.e(TAG, "Night capture failed", t)
                 endNightGuide()
                 shutter.progress = -1f
@@ -2100,6 +2105,21 @@ class MainActivity : AppCompatActivity() {
     private fun photoStackActive() = mode == Mode.PHOTO && rawStackBound && resLevel() == 0 &&
         activeLens() == null && look !is FilmLook && flashMode != ImageCapture.FLASH_MODE_ON
     private val stackLock = kotlinx.coroutines.sync.Mutex()
+
+    /** Photos captured but not yet saved; the badge on the thumbnail spins while there are any. */
+    private var processingCount = 0
+    private fun processing(delta: Int) {
+        runOnUiThread {
+            processingCount = (processingCount + delta).coerceAtLeast(0)
+            findViewById<View>(R.id.processingBadge)?.visibility = if (processingCount > 0) View.VISIBLE else View.GONE
+        }
+    }
+    /** Too many multi-frame shots waiting would run out of memory: ask for a moment instead. */
+    private fun queueFull(): Boolean {
+        if (processingCount < MAX_QUEUED) return false
+        Toast.makeText(this, "Still processing, one moment…", Toast.LENGTH_SHORT).show()
+        return true
+    }
     private fun richActive() = mode == Mode.PHOTO && richOn() && activeLens() == null && look !is FilmLook
 
     private fun updateHdrButton() {
@@ -2261,6 +2281,8 @@ class MainActivity : AppCompatActivity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
 
     companion object {
+        /** Shots allowed to wait for processing at once (each holds its frames in memory). */
+        private const val MAX_QUEUED = 4
         private const val TAG = "Tono"
         private const val FILM_LOOK = "film"
         private const val DEFAULT_MAIN_FOCAL = 24.0

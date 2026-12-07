@@ -74,6 +74,7 @@ class RawDeveloper(
 
     fun prepare() {
         linearise()
+        if (Tuning.greenMatch) matchGreens()
         setupColour()
         if (chromaNoiseReduction) buildChroma()
         exposure = chooseExposure()
@@ -95,6 +96,34 @@ class RawDeveloper(
                 val m = maps[p]
                 if (m != null) v *= m.gainAt(x, y, w, h)
                 lin[o + x] = v.coerceIn(0f, 65535f).toInt().toShort()
+            }
+        }
+    }
+
+    /**
+     * The two green pixels of each 2x2 block (next to red, next to blue) respond slightly
+     * differently on most sensors. Left alone, the demosaic turns that into a fine 2-pixel grid on
+     * smooth surfaces. Where a green and its four diagonal greens (the other kind) agree within
+     * noise-level, they are pulled halfway together; real detail (bigger differences) is untouched.
+     */
+    private fun matchGreens() {
+        val src = lin.copyOf()
+        parallel(h) { y ->
+            if (y < 1 || y >= h - 1) return@parallel
+            val o = y * w
+            var x = 1
+            while (x < w - 1) {
+                if (isGreen(x, y)) {
+                    val g = (src[o + x].toInt() and 0xFFFF).toFloat()
+                    val a = (src[o - w + x - 1].toInt() and 0xFFFF).toFloat(); val b = (src[o - w + x + 1].toInt() and 0xFFFF).toFloat()
+                    val c = (src[o + w + x - 1].toInt() and 0xFFFF).toFloat(); val d = (src[o + w + x + 1].toInt() and 0xFFFF).toFloat()
+                    val diag = (a + b + c + d) * 0.25f
+                    val spread = maxOf(maxOf(a, b), maxOf(c, d)) - minOf(minOf(a, b), minOf(c, d))
+                    val thr = 0.04f * maxOf(g, diag) + 0.002f * LIN
+                    val diff = diag - g
+                    if (abs(diff) < thr && spread < 2f * thr) lin[o + x] = (g + 0.5f * diff).coerceIn(0f, 65535f).toInt().toShort()
+                }
+                x++
             }
         }
     }
