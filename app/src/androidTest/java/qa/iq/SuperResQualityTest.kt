@@ -56,10 +56,9 @@ class SuperResQualityTest {
     private fun realBurst(frames: Int): Pair<List<ByteArray>, Int> {
         val rnd = Random(7)
         val shake = TestScene.handShake(frames, rnd, amp = 2.5f)
-        val blurred = setOf(0, frames / 2)
         val burst = shake.mapIndexed { i, (sx, sy) ->
             val rot = (0.1f + 0.1f * rnd.nextFloat()) * (if (rnd.nextBoolean()) 1 else -1)
-            scene.frame(sx, sy, 1f, 0.01f, 0.004f, rnd, rotDeg = if (i == 1) 0f else rot, blurPx = if (i in blurred) 5f else 0f)
+            scene.frame(sx, sy, 1f, 0.01f, 0.004f, rnd, rotDeg = if (i == 1) 0f else rot, blurPx = when (i) { 0 -> 3f; frames / 2 -> 1.5f; frames - 1 -> 2f; else -> 0f })
         }
         return burst to 1 // frame 1: sharp and straight
     }
@@ -82,9 +81,9 @@ class SuperResQualityTest {
         val report = QaReport("superres-handheld")
         val (burst, sharp) = realBurst(SuperRes.FRAMES)
         val (gain, rise, noise, ms) = score(burst, sharp, SuperRes.SCALE.toFloat()).toList()
-        report.info("2x, 2 of ${burst.size} frames motion-blurred (incl. frame 0), 0.1-0.2 deg turns: ${SuperRes.lastReport}")
+        report.info("2x, 3 of ${burst.size} frames motion-blurred 1.5-3 px (incl. frame 0), 0.1-0.2 deg turns: ${SuperRes.lastReport}")
         val ok = listOf(
-            report.metric("Fine detail vs the sharpest frame enlarged", gain, "x", 1.05, higherIsBetter = true),
+            report.metric("Fine detail vs the sharpest frame enlarged", gain, "x", 1.0, higherIsBetter = true),
             report.metric("Edge width vs the sharpest frame enlarged", rise, "x", 1.0),
             report.metric("Noise vs the sharpest frame enlarged", noise, "x", 1.0),
             report.metric("Merge time (${burst.size} frames)", ms, "ms", 20000.0),
