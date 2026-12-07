@@ -2218,6 +2218,8 @@ class MainActivity : AppCompatActivity() {
             val note = when {
                 superResActive() && richOn() && activeLens() == null -> ", built from ${superFrames()} frames (Rich is for 12 MP)"
                 superResActive() -> ", built from ${superFrames()} frames (hold still for a moment)"
+                hiResWanted() && lens != Lens.MAIN -> ". 25 and 50 MP work on the main camera (1x and 2x)"
+                hiResWanted() && look is FilmLook -> ". 25 and 50 MP aren't available with film recipes"
                 else -> ""
             }
             Toast.makeText(this, "Photos at ${size.width}×${size.height}, $mp MP$note", Toast.LENGTH_SHORT).show()
