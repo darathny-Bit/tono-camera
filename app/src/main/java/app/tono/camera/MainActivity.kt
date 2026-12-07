@@ -2126,7 +2126,8 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "Still processing, one moment…", Toast.LENGTH_SHORT).show()
         return true
     }
-    private fun richActive() = mode == Mode.PHOTO && richOn() && activeLens() == null && look !is FilmLook
+    /** Rich is a 12 MP stack: at 25/50 MP the multi-frame high-res takes over. */
+    private fun richActive() = mode == Mode.PHOTO && richOn() && activeLens() == null && look !is FilmLook && resLevel() == 0
 
     private fun updateHdrButton() {
         btnRich.visibility = if (mode == Mode.PHOTO) View.VISIBLE else View.GONE
@@ -2142,7 +2143,8 @@ class MainActivity : AppCompatActivity() {
     private fun setupResolution() {
         btnRich.setOnClickListener {
             val on = !richOn()
-            prefs.edit().putBoolean("rich", on).apply()
+            // Rich is a 12 MP stack: turning it on goes back to 12 MP.
+            prefs.edit().putBoolean("rich", on).apply { if (on) putInt("resLevel", 0) }.apply()
             bindCamera()
             Toast.makeText(this, if (on) "Rich on: 4 frames merged for fuller colour and depth (12 MP)" else "Rich off", Toast.LENGTH_SHORT).show()
         }
@@ -2214,6 +2216,7 @@ class MainActivity : AppCompatActivity() {
         if (pendingResToast) {
             pendingResToast = false
             val note = when {
+                superResActive() && richOn() && activeLens() == null -> ", built from ${superFrames()} frames (Rich is for 12 MP)"
                 superResActive() -> ", built from ${superFrames()} frames (hold still for a moment)"
                 else -> ""
             }
