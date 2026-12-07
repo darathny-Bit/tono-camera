@@ -70,6 +70,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.SingleColorLut
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1586,6 +1588,28 @@ class MainActivity : AppCompatActivity() {
                 // When even the longest steady exposure needs some gain, merge more frames so it stays clean.
                 val extra = manualNight?.let { (_, iso) -> lowIsoBase?.let { base -> when { iso > 8 * base -> 3; iso > 4 * base -> 2; iso > 2 * base -> 1; else -> 0 } } } ?: 0
                 val maxFrames = when { photo && !rich -> Tuning.night.photoFrames + extra; rich -> NightMerge.RICH_FRAMES + extra; else -> NightMerge.MAX_FRAMES }
+                if (quick && useRaw && Tuning.night.burst) {
+                    // Photo and Rich: ask for every frame at once. The camera queues them and takes
+                    // them back to back while earlier ones are still being written, so the whole
+                    // burst spans a fraction of a second and people don't move between frames.
+                    val files = (0 until maxFrames).map { k -> java.io.File(dir, "$k.dng") to java.io.File(dir, "$k.jpg") }
+                    var done = 0
+                    kotlinx.coroutines.coroutineScope {
+                        files.map { (dng, jpg) ->
+                            async {
+                                captureRawPair(ic, dng, jpg)
+                                done++
+                                shutter.progress = done.toFloat() / maxFrames
+                            }
+                        }.awaitAll()
+                    }
+                    for ((dng, jpg) in files) {
+                        frames += jpg.readBytes()
+                        jpg.delete()
+                        dngs += dng
+                    }
+                    Log.i(TAG, "Burst of $maxFrames RAW frames in ${android.os.SystemClock.elapsedRealtime() - start} ms")
+                }
                 while (frames.size < maxFrames) {
                     val elapsed = android.os.SystemClock.elapsedRealtime() - start
                     if (!quick && elapsed >= NightMerge.HOLD_MS && frames.size >= NightMerge.MIN_FRAMES) break
@@ -2085,7 +2109,13 @@ class MainActivity : AppCompatActivity() {
             else -> Tuning.night.lowIsoShakyMs
         }
         val moving = sceneMotion >= Tuning.night.motionThreshold
-        val capMs = if (moving) minOf(steadyMs, Tuning.night.lowIsoMotionMs) else steadyMs
+        // People in view: they move even when they try not to, so freeze them.
+        val people = android.os.SystemClock.elapsedRealtime() - facesAt < 1500 && faces.isNotEmpty()
+        val capMs = when {
+            people -> minOf(steadyMs, Tuning.night.lowIsoPeopleMs)
+            moving -> minOf(steadyMs, Tuning.night.lowIsoMotionMs)
+            else -> steadyMs
+        }
         val cap = minOf((capMs * 1_000_000).toLong(), expR.upper)
         val t = (total / isoR.lower).toLong().coerceIn(expR.lower, maxOf(expR.lower, cap))
         val newIso = (total / t).roundToInt().coerceIn(isoR.lower, isoR.upper)
@@ -2093,7 +2123,7 @@ class MainActivity : AppCompatActivity() {
         if (newIso >= iso * 9 / 10 && brightness == 1.0) return null
         manualNight = t to newIso
         useNeutralTonemap()
-        return "low ISO: ${e / 1_000_000.0}ms ISO$iso -> ${t / 1_000_000.0}ms ISO$newIso (shake ${"%.3f".format(shake)}${if (moving) ", moving" else ""})"
+        return "low ISO: ${e / 1_000_000.0}ms ISO$iso -> ${t / 1_000_000.0}ms ISO$newIso (shake ${"%.3f".format(shake)}${if (people) ", people" else if (moving) ", moving" else ""})"
     }
 
     /** Caps each frame's exposure at [targetMs], raising ISO (at most 2x the preview's: Darath wants low ISO) to keep the brightness. */

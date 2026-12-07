@@ -73,6 +73,10 @@ data class NightParams(
     val lowIsoHandMs: Long = 33L,
     val lowIsoShakyMs: Long = 16L,
     val lowIsoMotionMs: Long = 16L,
+    /** Faces in view: frames at most this long (1/125 s) so people stay sharp. */
+    val lowIsoPeopleMs: Long = 8L,
+    /** Photo/Rich: request all frames at once so they're taken back to back (false = one by one). */
+    val burst: Boolean = true,
     /** Leica-style micro-contrast pop for standard Photo shots (MicroPop; 0 = off, 1 = tuned look). */
     val pop: Float = 1.0f,
     /**
