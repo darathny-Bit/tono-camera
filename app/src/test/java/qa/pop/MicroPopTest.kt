@@ -89,4 +89,25 @@ class MicroPopTest {
         val out = run(y, strength = 0f)
         assertTrue(y.contentEquals(out))
     }
+
+    @Test fun stripsMatchWholePicture() {
+        // 25/50 MP pictures are popped a strip of rows at a time; seams must not show.
+        val rnd = Random(7)
+        val y = FloatArray(w * h) { i ->
+            val x = i % w; val yy = i / w
+            (110f + 50f * sin(x / 37.0).toFloat() * sin(yy / 23.0).toFloat() + 8f * sin(2 * PI * x / 9.0).toFloat() +
+                (if (x > 400) 40f else 0f) + rnd.nextGaussian().toFloat()).coerceIn(0f, 255f)
+        }
+        val whole = run(y)
+        val strips = y.copyOf()
+        runBlocking {
+            MicroPop.applyLarge(w, h, 1f, 0.6f, MicroPop.cpuGuided, stripRows = 96,
+                read = { y0, rows, dst -> System.arraycopy(y, y0 * w, dst, 0, rows * w) },
+                write = { y0, rows, _, after -> System.arraycopy(after, 0, strips, y0 * w, rows * w) })
+        }
+        var worst = 0f
+        for (i in y.indices) worst = maxOf(worst, abs(whole[i] - strips[i]))
+        println("strips vs whole: worst ${"%.3f".format(worst)} levels")
+        assertTrue("strip seams $worst levels", worst < 0.5f)
+    }
 }

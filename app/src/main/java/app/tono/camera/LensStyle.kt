@@ -37,6 +37,9 @@ data class LensStyle(
 ) {
     val maxAperture: Double get() = apertures.first()
 
+    /** Depth blur only, at the camera's own framing (no lens style chosen). */
+    val isPlain: Boolean get() = id == PLAIN_ID
+
     /**
      * The aperture the blur is actually drawn at. Darath wants calm, natural bokeh, never the
      * wall of blur of f/1.2, and (2026-12-07) more subtle still than f/2.8. So the widest setting
@@ -96,6 +99,23 @@ data class LensStyle(
         )
 
         val ALL = listOf(LUMEN_28, NOCTURNE_50)
+
+        const val PLAIN_ID = "plain"
+
+        /** Stops on the ring with no lens style; 0 (shown as "Off") draws no blur at all. */
+        val PLAIN_APERTURES = listOf(1.4, 2.0, 2.8, 4.0, 5.6, 8.0)
+
+        /**
+         * No lens style, but the aperture ring is set: the same calm depth blur (widest setting
+         * draws f/4, see [blurAperture]) at the focal length the camera is framing, and nothing
+         * else: no corner darkening, glow, softness or colour cast.
+         */
+        fun plain(focalMm: Double) = LensStyle(
+            id = PLAIN_ID, label = "Depth",
+            focalMm = focalMm, apertures = PLAIN_APERTURES,
+            vignetteStops = 0.0, catEye = 0.3, rim = -0.25, glow = 0.0,
+            cornerSoftness = 0.0, warmth = 0.0, highlightGain = 0.4,
+        )
 
         fun byId(id: String?): LensStyle? = ALL.firstOrNull { it.id == id }
 

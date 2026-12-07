@@ -79,8 +79,11 @@ data class NightParams(
     val burst: Boolean = true,
     /** S-curve on plain (no lens style) RAW-stacked photos, 0 = off (ToneCurve). */
     val sCurve: Float = 0.35f,
-    /** Leica-style micro-contrast pop for standard Photo shots (MicroPop; 0 = off, 1 = tuned look). */
+    /** Leica-style micro-contrast pop on every shot except film recipes (MicroPop; 0 = off, 1 = tuned look). */
     val pop: Float = 1.0f,
+    /** Noise assumed for the pop where no merge measured it (0..255 units): one frame, and 25/50 MP merges. */
+    val popSigmaSingle: Float = 3f,
+    val popSigmaHiRes: Float = 2f,
     /**
      * Exposure-fusion local tone mapping strength (0 = off). HDR toggle uses its own stronger map.
      * Photo keeps it low so shadows stay deep (Darath chose the Leica-style pop as the default).

@@ -203,7 +203,9 @@ class MainActivity : AppCompatActivity() {
         lensAperture = lensStyle?.let { st ->
             savedAperture(st)
         } ?: 0.0
-        if (lensStyle != null) DepthEstimator.warmUp(this)
+        plainAperture = prefs.getString("aperture_${LensStyle.PLAIN_ID}", null)?.toDoubleOrNull()
+            ?.takeIf { it == 0.0 || it in LensStyle.PLAIN_APERTURES } ?: 0.0
+        if (lensStyle != null || plainAperture > 0.0) DepthEstimator.warmUp(this)
 
         setupTopBar()
         setupModeCarousel()
@@ -336,7 +338,11 @@ class MainActivity : AppCompatActivity() {
         (prefs.getString("aperture_${st.id}", null) ?: prefs.getString("lensAperture", null))
             ?.toDoubleOrNull()?.takeIf { it in st.apertures } ?: st.maxAperture
 
-    /** The aperture ring by the shutter. Turning it with no lens style on picks the last one used. */
+    /**
+     * The aperture ring by the shutter. With a lens style it sets that lens's f-stop. With no lens
+     * style it sets a plain depth blur at the camera's own framing (Darath, 2026-12-07); its last
+     * stop is remembered, and "Off" (the end of the ring) turns the blur off.
+     */
     private fun updateApertureWheel() {
         if (!lensAllowed()) {
             apertureWheel.visibility = View.GONE
@@ -344,19 +350,34 @@ class MainActivity : AppCompatActivity() {
         }
         apertureWheel.visibility = View.VISIBLE
         val active = activeLens()
-        val style = active ?: LensStyle.byId(prefs.getString("lastLens", null)) ?: LensStyle.ALL.first()
-        apertureWheel.dimmed = active == null
-        apertureWheel.setStops(style.apertures, if (active != null) lensAperture else savedAperture(style))
-        apertureWheel.onChange = { f ->
-            if (activeLens() == null) {
-                setLens(style)
+        if (active == null) {
+            apertureWheel.dimmed = plainAperture <= 0.0
+            apertureWheel.setStops(LensStyle.PLAIN_APERTURES + 0.0, plainAperture)
+            apertureWheel.onChange = { f ->
+                plainAperture = f
+                prefs.edit().putString("aperture_${LensStyle.PLAIN_ID}", f.toString()).apply()
+                apertureWheel.dimmed = f <= 0.0
+                if (f > 0.0) DepthEstimator.warmUp(this)
             }
+            return
+        }
+        apertureWheel.dimmed = false
+        apertureWheel.setStops(active.apertures, lensAperture)
+        apertureWheel.onChange = { f ->
             lensAperture = f
-            val id = activeLens()?.id ?: style.id
-            prefs.edit().putString("lensAperture", f.toString()).putString("aperture_$id", f.toString()).apply()
-            apertureWheel.dimmed = false
+            prefs.edit().putString("lensAperture", f.toString()).putString("aperture_${active.id}", f.toString()).apply()
             updateLensVignette()
         }
+    }
+
+    /** Plain depth blur's f-stop with no lens style; 0 = off. */
+    private var plainAperture = 0.0
+
+    /** The plain depth-blur "lens" for the current zoom, when the ring is set with no lens style. */
+    private fun plainStyle(): LensStyle? {
+        if (!lensAllowed() || plainAperture <= 0.0) return null
+        val effective = (camera?.cameraInfo?.zoomState?.value?.zoomRatio ?: 1f) * zoomBase()
+        return LensStyle.plain(mainEquivalentFocal() * effective)
     }
 
     private fun updateLensVignette() {
@@ -1146,9 +1167,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** The lens style, aperture and focus for the photo about to be taken, if a lens is on. */
-    private fun currentLensShot(): LensShot? = activeLens()?.let { st ->
+    private fun currentLensShot(): LensShot? {
+        val st = activeLens() ?: plainStyle() ?: return null
         val (fx, fy) = focusPointInPhoto() ?: (null to null)
-        LensShot(st, lensAperture, fx, fy, focusDioptres, facesInPhoto())
+        return LensShot(st, if (st.isPlain) plainAperture else lensAperture, fx, fy, focusDioptres, facesInPhoto())
     }
 
     /** Faces seen in the last moment, as 0..1 boxes of the upright photo (for the lens-style blur). */
@@ -1332,7 +1354,8 @@ class MainActivity : AppCompatActivity() {
                 lifecycleScope.launch {
                     try {
                         val (uri, thumb) = PhotoDeveloper.developAndSave(
-                            applicationContext, bytes, rotation, mirror, chosenLook, lensShot
+                            applicationContext, bytes, rotation, mirror, chosenLook, lensShot,
+                            popSigma = Tuning.night.popSigmaSingle,
                         )
                         lensDepthWarning(lensShot)
                         CaptureTimings.saved(shot, uri)
@@ -1409,7 +1432,8 @@ class MainActivity : AppCompatActivity() {
                 processing(+1)
                 try {
                     val (uri, thumb) = PhotoDeveloper.developAndSave(
-                        applicationContext, bytes, rot, mirror, chosenLook, lensShot, flash = true
+                        applicationContext, bytes, rot, mirror, chosenLook, lensShot, flash = true,
+                        popSigma = Tuning.night.popSigmaSingle,
                     )
                     flashStatus = "single flash frame, auto exposure + flash tone (last photo)"
                     lensDepthWarning(lensShot)
@@ -1458,7 +1482,8 @@ class MainActivity : AppCompatActivity() {
                 bindCamera()
                 busy = false
                 val (uri, thumb) = PhotoDeveloper.developAndSave(
-                    applicationContext, bytes, rotation, false, chosenLook, null
+                    applicationContext, bytes, rotation, false, chosenLook, null,
+                    popSigma = Tuning.night.popSigmaSingle,
                 )
                 CaptureTimings.saved(shot, uri)
                 lastUri = uri
@@ -1590,7 +1615,7 @@ class MainActivity : AppCompatActivity() {
                         val dev = RawStackDeveloper.develop(mosaic, softHighlights = false, chroma = !big)
                         progress(0.9f)
                         SuperRes.sharpen(dev, Tuning.superRes.rawSharpenAmount)
-                        if (lensShot == null) ToneCurve.applyBitmap(dev, Tuning.night.sCurve)
+                        if (lensShot?.style?.isPlain != false) ToneCurve.applyBitmap(dev, Tuning.night.sCurve)
                         merged = dev
                         stackStatus = "RAW super-res ${dev.width}x${dev.height} from ${dngs.size} frames"
                     } catch (t: Throwable) {
@@ -1615,7 +1640,8 @@ class MainActivity : AppCompatActivity() {
                     stackLock.unlock()
                 }
                 val (uri, thumb) = PhotoDeveloper.developStackedAndSave(
-                    applicationContext, merged!!, frames[0], rotation, false, chosenLook, lensShot
+                    applicationContext, merged!!, frames[0], rotation, false, chosenLook, lensShot,
+                    popSigma = Tuning.night.popSigmaHiRes,
                 )
                 CaptureTimings.saved(shot, uri)
                 lastUri = uri
@@ -1652,7 +1678,7 @@ class MainActivity : AppCompatActivity() {
         val priorIndex = exposure?.exposureCompensationIndex ?: 0
         val hdr = !quick && nightHdr()
         // Lens style (plain Photo only): blur and character on top of the merged frame.
-        val lensShot = if (photo && !rich) currentLensShot() else null
+        val lensShot = if (photo) currentLensShot() else null
         lensDepthWarning(lensShot)
         // RAW frames always cover the whole sensor, whatever the zoom: crop the merge to the viewfinder's framing.
         val zs = cam?.cameraInfo?.zoomState?.value
@@ -1772,10 +1798,10 @@ class MainActivity : AppCompatActivity() {
                         rotation = RawStackDeveloper.turnOf(merged)
                         if (rawCrop > 1.05f) developed = cropToZoom(developed, rawCrop)
                         progress(0.7f)
-                        val micro = if (quick) Tuning.night.pop else 0f
+                        val micro = Tuning.night.pop // every shot, Night too (cored by the noise left)
                         val fusion = when { rich -> Tuning.night.fusionRich; photo -> Tuning.night.fusionPhoto; else -> Tuning.night.fusionNight }
                         // S-curve on plain shots; a lens style brings its own rendering.
-                        val curve = if (photo && !rich && lensShot == null) Tuning.night.sCurve else 0f
+                        val curve = if (photo && !rich && lensShot?.style?.isPlain != false) Tuning.night.sCurve else 0f
                         stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro, fusion, neural = !quick, sCurve = curve) { p -> progress(0.7f + 0.3f * p) }
                         stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)" +
                             (if (rawCrop > 1.05f) ", cropped ${"%.2f".format(rawCrop)}x to the zoom" else "") +
