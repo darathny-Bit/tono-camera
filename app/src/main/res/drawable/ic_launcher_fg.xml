@@ -1,4 +1,14 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#FFF2C879" android:strokeWidth="5" android:pathData="M54,32 A22,22 0 1,1 53.99,32 Z" />
-    <path android:fillColor="#FFF2C879" android:pathData="M54,44 A10,10 0 1,1 53.99,44 Z" />
+    <!-- Tono's own mark: a small rangefinder-style camera in gold on charcoal. -->
+    <!-- Top plate step and shutter button -->
+    <path android:fillColor="#FFF2C879" android:pathData="M37,38 h14 a2,2 0 0 1 2,2 v2 h-18 v-2 a2,2 0 0 1 2,-2 Z" />
+    <path android:fillColor="#FFF2C879" android:pathData="M66,37 h6 a1.5,1.5 0 0 1 1.5,1.5 v3.5 h-9 v-3.5 a1.5,1.5 0 0 1 1.5,-1.5 Z" />
+    <!-- Body -->
+    <path android:fillColor="#FFF2C879" android:pathData="M33,42 h42 a6,6 0 0 1 6,6 v20 a6,6 0 0 1 -6,6 h-42 a6,6 0 0 1 -6,-6 v-20 a6,6 0 0 1 6,-6 Z" />
+    <!-- Lens: dark mount, gold ring, dark glass with a highlight -->
+    <path android:fillColor="#FF151515" android:pathData="M54,45 a13,13 0 1,1 -0.01,0 Z" />
+    <path android:strokeColor="#FFF2C879" android:strokeWidth="2.5" android:pathData="M54,49.5 a8.5,8.5 0 1,1 -0.01,0 Z" />
+    <path android:fillColor="#66F2C879" android:pathData="M50.5,54 a2.2,2.2 0 1,1 -0.01,0 Z" />
+    <!-- Viewfinder window -->
+    <path android:fillColor="#FF151515" android:pathData="M69,47 h6 a1,1 0 0 1 1,1 v3 a1,1 0 0 1 -1,1 h-6 a1,1 0 0 1 -1,-1 v-3 a1,1 0 0 1 1,-1 Z" />
 </vector>
