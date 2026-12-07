@@ -21,6 +21,8 @@ jobs:
         run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.colour.*'
       - name: Micro-contrast pop tests
         run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.pop.*'
+      - name: Flash tone tests
+        run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.flash.*'
       - name: Show report
         if: always()
         run: cat app/build/reports/colour/colour-report.md >> "$GITHUB_STEP_SUMMARY" || echo "No colour report" >> "$GITHUB_STEP_SUMMARY"
