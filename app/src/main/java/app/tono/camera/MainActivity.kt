@@ -189,7 +189,7 @@ class MainActivity : AppCompatActivity() {
         grid.visibility = if (prefs.getBoolean("grid", false)) View.VISIBLE else View.GONE
         lensStyle = LensStyle.byId(prefs.getString("lens", null))
         lensAperture = lensStyle?.let { st ->
-            prefs.getString("lensAperture", null)?.toDoubleOrNull()?.takeIf { it in st.apertures } ?: st.maxAperture
+            savedAperture(st)
         } ?: 0.0
         if (lensStyle != null) DepthEstimator.warmUp(this)
 
@@ -318,6 +318,11 @@ class MainActivity : AppCompatActivity() {
         updateLensVignette()
     }
 
+    /** The aperture last chosen for [st]; it stays until changed (also across lens off/on and restarts). */
+    private fun savedAperture(st: LensStyle): Double =
+        (prefs.getString("aperture_${st.id}", null) ?: prefs.getString("lensAperture", null))
+            ?.toDoubleOrNull()?.takeIf { it in st.apertures } ?: st.maxAperture
+
     /** The aperture ring by the shutter. Turning it with no lens style on picks the last one used. */
     private fun updateApertureWheel() {
         if (!lensAllowed()) {
@@ -328,13 +333,14 @@ class MainActivity : AppCompatActivity() {
         val active = activeLens()
         val style = active ?: LensStyle.byId(prefs.getString("lastLens", null)) ?: LensStyle.ALL.first()
         apertureWheel.dimmed = active == null
-        apertureWheel.setStops(style.apertures, if (active != null) lensAperture else style.maxAperture)
+        apertureWheel.setStops(style.apertures, if (active != null) lensAperture else savedAperture(style))
         apertureWheel.onChange = { f ->
             if (activeLens() == null) {
                 setLens(style)
             }
             lensAperture = f
-            prefs.edit().putString("lensAperture", f.toString()).apply()
+            val id = activeLens()?.id ?: style.id
+            prefs.edit().putString("lensAperture", f.toString()).putString("aperture_$id", f.toString()).apply()
             apertureWheel.dimmed = false
             updateLensVignette()
         }
@@ -352,7 +358,7 @@ class MainActivity : AppCompatActivity() {
         val before = lensStyle
         lensStyle = st
         if (st != null) prefs.edit().putString("lastLens", st.id).apply()
-        if (st != null && (st.id != before?.id || lensAperture !in st.apertures)) lensAperture = st.maxAperture
+        if (st != null && (st.id != before?.id || lensAperture !in st.apertures)) lensAperture = savedAperture(st)
         // Full-resolution capture is for plain photos; lens styles work at the standard size.
         if ((st == null) != (before == null) && hiResWanted() && mode == Mode.PHOTO) {
             lensStyle = st
