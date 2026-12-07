@@ -154,6 +154,8 @@ class MainActivity : AppCompatActivity() {
     private var lastFaceFocus: android.graphics.RectF? = null
     private var lastFaceFocusAt = 0L
     @Volatile private var focusDioptres: Float? = null
+    /** The viewfinder's auto exposure says the scene needs flash (only reported in flash Auto). */
+    @Volatile private var aeFlashRequired = false
     private val recipes by lazy { RecipeStore(this) }
     private var flashMode = ImageCapture.FLASH_MODE_AUTO
     private var timerSeconds = 0
@@ -721,6 +723,9 @@ class MainActivity : AppCompatActivity() {
                     session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult,
                 ) {
                     focusDioptres = result.get(CaptureResult.LENS_FOCUS_DISTANCE)
+                    result.get(CaptureResult.CONTROL_AE_STATE)?.let {
+                        aeFlashRequired = it == CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED
+                    }
                     lastSettled = MaxResCapture.settledFrom(result)
                     val ts = result.get(CaptureResult.SENSOR_TIMESTAMP) ?: return
                     CaptureTimings.previewFrame(ts)
@@ -1281,6 +1286,11 @@ class MainActivity : AppCompatActivity() {
             takeNightStack(ic)
             return
         }
+        // Flash: one frame, metered by the phone's pre-flash, never merged with no-flash frames.
+        if (flashWillFire() && !(look is FilmLook && ic.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG)) {
+            takeFlashPhoto(ic)
+            return
+        }
         if (richActive()) {
             takeNightStack(ic, rich = true, photo = true)
             return
@@ -1351,6 +1361,71 @@ class MainActivity : AppCompatActivity() {
             planLowIsoExposure()?.let { Log.i(TAG, "Photo exposure: $it"); motionStatus = it; delay(settleMs()) }
             fire()
         } else fire()
+    }
+
+    /**
+     * Will this shot use the flash? On, or Auto when the viewfinder's exposure asks for it.
+     * Flash shots must not go through the low-ISO plan or a merge: manual exposure (AE off)
+     * skips the pre-flash metering, so the flash fires on top of a full ambient exposure, and
+     * merging adds no-flash frames on top of that. Both wash the picture out.
+     */
+    private fun flashWillFire(): Boolean =
+        mode == Mode.PHOTO && camera?.cameraInfo?.hasFlashUnit() == true &&
+            (flashMode == ImageCapture.FLASH_MODE_ON || (flashMode == ImageCapture.FLASH_MODE_AUTO && aeFlashRequired))
+
+    /** What the last flash shot did, for the info screen. */
+    private var flashStatus = "no flash shot yet"
+
+    /**
+     * One flash frame with the camera's own auto exposure, so it runs the pre-flash and sets the
+     * flash power and shutter together, like the stock app. Then [FlashTone] (black point and an
+     * S-curve) and the chosen look. RAW-bound sessions take RAW+JPEG and keep only the JPEG.
+     */
+    private fun takeFlashPhoto(ic: ImageCapture) {
+        busy = true
+        val shot = CaptureTimings.shutterPressed()
+        val chosenLook = look
+        val mirror = lensFacing == CameraSelector.LENS_FACING_FRONT
+        val lensShot = currentLensShot()
+        blink()
+        lifecycleScope.launch {
+            try {
+                // A manual exposure left over would switch auto exposure (and the pre-flash) off.
+                if (manualNight != null) {
+                    manualNight = null
+                    useNeutralTonemap()
+                    delay(150)
+                }
+                val (bytes, rot) = if (ic.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG) {
+                    val dir = java.io.File(cacheDir, "flash").apply { mkdirs() }
+                    val dng = java.io.File(dir, "$shot.dng"); val jpg = java.io.File(dir, "$shot.jpg")
+                    try {
+                        captureRawPair(ic, dng, jpg)
+                        jpg.readBytes() to 0
+                    } finally { dng.delete(); jpg.delete() }
+                } else captureJpeg(ic)
+                CaptureTimings.captured(shot)
+                busy = false
+                processing(+1)
+                try {
+                    val (uri, thumb) = PhotoDeveloper.developAndSave(
+                        applicationContext, bytes, rot, mirror, chosenLook, lensShot, flash = true
+                    )
+                    flashStatus = "single flash frame, auto exposure + flash tone (last photo)"
+                    lensDepthWarning(lensShot)
+                    CaptureTimings.saved(shot, uri)
+                    lastUri = uri
+                    showThumb(thumb)
+                } finally {
+                    processing(-1)
+                }
+            } catch (t: Throwable) {
+                Log.e(TAG, "Flash capture failed", t)
+                flashStatus = "flash shot failed: ${t.javaClass.simpleName}: ${t.message}"
+                busy = false
+                Toast.makeText(this@MainActivity, "Capture failed", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     /**
@@ -2463,6 +2538,7 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.updates_body, Updater.currentVersionName(this)) +
                     "\n\nViewfinder: $lookStatus\nTone curve: $tonemapStatus\nFilm RAW: $rawStatus" +
                     "\nNight/Rich: ${if (rawStackBound) "Tono RAW merge" else if (nightUsesExtension) "phone night mode" else "Tono JPEG merge"}; last: $stackStatus" +
+                    "\nFlash: $flashStatus" +
                     "\nProcessing: ${GpuFilters.status}" +
                     "\nHigh-res (last): ${SuperRes.lastReport}" +
                     "\nSteady viewfinder: ${if (stabilisedPreview) "on" else if (stabiliseFailed) "not possible with this setup" else "not offered"}" +

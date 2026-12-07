@@ -57,6 +57,7 @@ object PhotoDeveloper {
         mirror: Boolean,
         look: ColourLook,
         lens: LensShot? = null,
+        flash: Boolean = false,
     ): Pair<Uri, Bitmap> = developLock.withLock { withContext(Dispatchers.Default) {
         val opts = BitmapFactory.Options().apply {
             inMutable = true
@@ -84,6 +85,8 @@ object PhotoDeveloper {
             bitmap = rotated
         }
 
+        // Flash: black point and S-curve first, so the look starts from a contrasty frame.
+        if (flash) applyFlashTone(bitmap)
         // Optics first, then the colour look: the lens draws the picture, the look develops it.
         if (lens != null) applyLens(context, bitmap, lens)
         if (!look.identity) applyCube(bitmap, cubeForPhoto(look, bitmap), LUT_SIZE)
@@ -99,6 +102,26 @@ object PhotoDeveloper {
         }
         uri to thumb
     } }
+
+    /** [FlashTone] on a whole bitmap: curve from a small copy, then applied a strip at a time. */
+    private fun applyFlashTone(bitmap: Bitmap) {
+        val w = bitmap.width; val h = bitmap.height
+        val sw = minOf(w, 1024); val sh = maxOf(1, h * sw / w)
+        val small = Bitmap.createScaledBitmap(bitmap, sw, sh, true)
+        val sample = IntArray(sw * sh).also { small.getPixels(it, 0, sw, 0, 0, sw, sh) }
+        if (small !== bitmap) small.recycle()
+        val curve = FlashTone.curveFor(sample)
+        val rows = maxOf(1, 4_000_000 / w)
+        val strip = IntArray(w * rows)
+        var y = 0
+        while (y < h) {
+            val n = minOf(rows, h - y)
+            bitmap.getPixels(strip, 0, w, 0, y, w, n)
+            FlashTone.applyCurve(strip, curve, count = w * n)
+            bitmap.setPixels(strip, 0, w, 0, y, w, n)
+            y += n
+        }
+    }
 
     /** Night mode: [bitmap] is the stacked frame (not yet turned); [exifJpeg] gives the metadata. */
     suspend fun developStackedAndSave(
