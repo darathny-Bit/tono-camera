@@ -77,6 +77,8 @@ data class NightParams(
     val lowIsoPeopleMs: Long = 8L,
     /** Photo/Rich: request all frames at once so they're taken back to back (false = one by one). */
     val burst: Boolean = true,
+    /** S-curve on plain (no lens style) RAW-stacked photos, 0 = off (ToneCurve). */
+    val sCurve: Float = 0.35f,
     /** Leica-style micro-contrast pop for standard Photo shots (MicroPop; 0 = off, 1 = tuned look). */
     val pop: Float = 1.0f,
     /**
@@ -126,6 +128,15 @@ data class SuperResParams(
     /** RAW super-res: Gaussian splat width (output px) and sharpening (RAW has no phone sharpening). */
     val rawSplatSigma: Float = 0.6f,
     val rawSharpenAmount: Float = 1.0f,
-    /** 25/50 MP from RAW frames. Off: JPEG super-res, which currently scores better. */
-    val useRaw: Boolean = false,
+    /**
+     * RAW super-res motion check per pixel (people who move between frames come from the reference
+     * only), with tolerance for edges of rawRobustGrad x the local gradient (leftover sub-pixel shift).
+     */
+    val rawRobust: Boolean = true,
+    val rawRobustGrad: Float = 0.35f,
+    /**
+     * 25/50 MP from RAW frames. Darath wants every plain photo RAW-stacked (2026-12-07), so on;
+     * JPEG super-res measured a little sharper in the synthetic tests and stays as the fallback.
+     */
+    val useRaw: Boolean = true,
 )

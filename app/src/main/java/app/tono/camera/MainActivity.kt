@@ -614,7 +614,8 @@ class MainActivity : AppCompatActivity() {
         } ?: CameraSelector.Builder().requireLensFacing(lensFacing).build()
         // Night and Rich stack RAW frames when the lens offers RAW; then the phone's own night mode is not used.
         // Standard shots (12 MP) and super-res (25/50 MP) both start from RAW frames.
-        val photoStackWanted = mode == Mode.PHOTO && activeLens() == null && look !is FilmLook &&
+        // Lens styles too (Darath: "We should always raw stack"); RAW ignores the zoom, so the merge crops to the framing.
+        val photoStackWanted = mode == Mode.PHOTO && look !is FilmLook &&
             (resLevel() == 0 || Tuning.superRes.useRaw) &&
             !(resLevel() == 2 && maxRes != null)
         val stackRaw = rawStackEnabled && (mode == Mode.NIGHT || (mode == Mode.PHOTO && (richActive() || photoStackWanted))) &&
@@ -1514,6 +1515,7 @@ class MainActivity : AppCompatActivity() {
                         val dev = RawStackDeveloper.develop(mosaic, softHighlights = false, chroma = !big)
                         progress(0.9f)
                         SuperRes.sharpen(dev, Tuning.superRes.rawSharpenAmount)
+                        if (lensShot == null) ToneCurve.applyBitmap(dev, Tuning.night.sCurve)
                         merged = dev
                         stackStatus = "RAW super-res ${dev.width}x${dev.height} from ${dngs.size} frames"
                     } catch (t: Throwable) {
@@ -1574,6 +1576,16 @@ class MainActivity : AppCompatActivity() {
         val exposure = cam?.cameraInfo?.exposureState
         val priorIndex = exposure?.exposureCompensationIndex ?: 0
         val hdr = !quick && nightHdr()
+        // Lens style (plain Photo only): blur and character on top of the merged frame.
+        val lensShot = if (photo && !rich) currentLensShot() else null
+        lensDepthWarning(lensShot)
+        // RAW frames always cover the whole sensor, whatever the zoom: crop the merge to the viewfinder's framing.
+        val zs = cam?.cameraInfo?.zoomState?.value
+        val rawCrop = when {
+            zs == null -> 1f
+            lens == Lens.MAIN -> zs.zoomRatio / (1f / zoomBase()).coerceAtLeast(zs.minZoomRatio)
+            else -> zs.zoomRatio.coerceAtLeast(1f) // the ultrawide/tele camera's own full field is 1x
+        }
         blink()
         if (photo) {
             // No message: a normal shot, just slightly longer.
@@ -1681,13 +1693,18 @@ class MainActivity : AppCompatActivity() {
                     try {
                         val (merged, eff) = RawMerge.merge(dngs) { p -> progress(0.55f * p) }
                         dngs.forEach { it.delete() }
-                        val developed = RawStackDeveloper.develop(merged, softHighlights = !quick)
+                        var developed = RawStackDeveloper.develop(merged, softHighlights = !quick)
                         rotation = RawStackDeveloper.turnOf(merged)
+                        if (rawCrop > 1.05f) developed = cropToZoom(developed, rawCrop)
                         progress(0.7f)
                         val micro = if (quick) Tuning.night.pop else 0f
                         val fusion = when { rich -> Tuning.night.fusionRich; photo -> Tuning.night.fusionPhoto; else -> Tuning.night.fusionNight }
-                        stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro, fusion, neural = !quick) { p -> progress(0.7f + 0.3f * p) }
-                        stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)"
+                        // S-curve on plain shots; a lens style brings its own rendering.
+                        val curve = if (photo && !rich && lensShot == null) Tuning.night.sCurve else 0f
+                        stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro, fusion, neural = !quick, sCurve = curve) { p -> progress(0.7f + 0.3f * p) }
+                        stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)" +
+                            (if (rawCrop > 1.05f) ", cropped ${"%.2f".format(rawCrop)}x to the zoom" else "") +
+                            (if (lensShot != null) ", ${lensShot.style.label}" else "")
                     } catch (t: Throwable) {
                         Log.e(TAG, "RAW merge failed, merging the JPEGs instead", t)
                         stackStatus = "RAW merge failed (${t.javaClass.simpleName}: ${t.message}); used JPEGs"
@@ -1704,7 +1721,7 @@ class MainActivity : AppCompatActivity() {
                     stackLock.unlock()
                 }
                 val (uri, thumb) = PhotoDeveloper.developStackedAndSave(
-                    applicationContext, stacked!!, frames[0], rotation, mirror, chosenLook
+                    applicationContext, stacked!!, frames[0], rotation, mirror, chosenLook, lensShot
                 )
                 CaptureTimings.saved(shot, uri)
                 lastUri = uri
@@ -1722,6 +1739,20 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this@MainActivity, if (rich) "Rich photo failed" else if (photo) "Photo failed" else "Night photo failed", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    /**
+     * Centre crop of a full-field RAW develop to the zoom the viewfinder showed, scaled back to the
+     * frame's size so a 12 MP photo stays 12 MP (the phone's own JPEG zoom does the same).
+     */
+    private fun cropToZoom(full: android.graphics.Bitmap, crop: Float): android.graphics.Bitmap {
+        val cw = (full.width / crop).roundToInt().coerceIn(16, full.width)
+        val ch = (full.height / crop).roundToInt().coerceIn(16, full.height)
+        val cut = android.graphics.Bitmap.createBitmap(full, (full.width - cw) / 2, (full.height - ch) / 2, cw, ch)
+        val out = android.graphics.Bitmap.createScaledBitmap(cut, full.width, full.height, true)
+        if (cut !== full && cut !== out) cut.recycle()
+        if (out !== full) full.recycle()
+        return out
     }
 
     private fun showNightGuide() {
@@ -2285,7 +2316,7 @@ class MainActivity : AppCompatActivity() {
     private fun richOn() = prefs.getBoolean("rich", false)
     /** Every standard Photo shot is a short RAW merge (at the standard size; 25/50 MP use SuperRes). */
     private fun photoStackActive() = mode == Mode.PHOTO && rawStackBound && resLevel() == 0 &&
-        activeLens() == null && look !is FilmLook && flashMode != ImageCapture.FLASH_MODE_ON
+        look !is FilmLook && flashMode != ImageCapture.FLASH_MODE_ON
     private val stackLock = kotlinx.coroutines.sync.Mutex()
 
     /** Photos captured but not yet saved; the badge on the thumbnail spins while there are any. */
