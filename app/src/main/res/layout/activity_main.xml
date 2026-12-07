@@ -132,8 +132,9 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Tone curve"
             android:gravity="center"
+            android:text="Curve"
             android:textColor="@color/fg"
-            android:textSize="12sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <TextView

@@ -236,7 +236,7 @@ object NightMerge {
     }
 
     /** Finishing for a merged picture that is already a display-sRGB bitmap (e.g. developed raw). */
-    suspend fun finishBitmap(bmp: Bitmap, framesUsed: Float, hdr: Boolean, rich: Boolean, micro: Float = 0f, fusion: Float = 0f, neural: Boolean = false, sCurve: Float = 0f, onProgress: (Float) -> Unit = {}): Bitmap = withContext(Dispatchers.Default) {
+    suspend fun finishBitmap(bmp: Bitmap, framesUsed: Float, hdr: Boolean, rich: Boolean, micro: Float = 0f, fusion: Float = 0f, neural: Boolean = false, toneLut: FloatArray? = null, onProgress: (Float) -> Unit = {}): Bitmap = withContext(Dispatchers.Default) {
         val w = bmp.width; val h = bmp.height; val n = w * h
         val yP = FloatArray(n); val cb = FloatArray(n); val cr = FloatArray(n)
         val row = IntArray(w)
@@ -250,14 +250,14 @@ object NightMerge {
             }
         }
         bmp.recycle()
-        finishYcc(yP, cb, cr, w, h, framesUsed, hdr, rich, onProgress, micro, fusion, neural, sCurve)
+        finishYcc(yP, cb, cr, w, h, framesUsed, hdr, rich, onProgress, micro, fusion, neural, toneLut)
     }
 
     /** Denoise, optional HDR / Rich tone, sharpen; Y/Cb/Cr in 0..255 units. Returns the finished bitmap. */
     private suspend fun finishYcc(
         yP: FloatArray, cb: FloatArray, cr: FloatArray, w: Int, h: Int,
         framesUsed: Float, hdr: Boolean, rich: Boolean, onProgress: (Float) -> Unit, micro: Float = 0f, fusion: Float = 0f, neural: Boolean = false,
-        sCurve: Float = 0f,
+        toneLut: FloatArray? = null,
     ): Bitmap {
         val tp = Tuning.night
         val n = w * h
@@ -356,9 +356,9 @@ object NightMerge {
             }
         }
 
-        // Plain RAW-stacked photos: an S-curve for a camera-JPEG snap (before the pop, so the
-        // pop's mid-tone weighting sees the final tones).
-        ToneCurve.applyYcc(yP, cb, cr, sCurve)
+        // Photo shots: Darath's tone curve (before the pop, so the pop's mid-tone weighting sees
+        // the final tones).
+        ToneCurve.applyYcc(yP, cb, cr, toneLut)
 
         if (micro > 0f) {
             // Leica-style micro-contrast pop: three edge-aware texture bands, capped so outlines
