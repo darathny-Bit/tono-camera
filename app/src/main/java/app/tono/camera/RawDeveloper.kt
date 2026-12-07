@@ -102,28 +102,68 @@ class RawDeveloper(
 
     /**
      * The two green pixels of each 2x2 block (next to red, next to blue) respond slightly
-     * differently on most sensors. Left alone, the demosaic turns that into a fine 2-pixel grid on
-     * smooth surfaces. Where a green and its four diagonal greens (the other kind) agree within
-     * noise-level, they are pulled halfway together; real detail (bigger differences) is untouched.
+     * differently on most sensors; left alone, the demosaic turns that into a fine 2-pixel grid on
+     * smooth surfaces. The difference is a smooth gain error across the sensor, so it is measured
+     * per 64-pixel tile (log ratio of each green to its four diagonal greens, flat spots only),
+     * smoothed, and each kind is scaled half way. Texture is not touched.
      */
     private fun matchGreens() {
-        val src = lin.copyOf()
-        parallel(h) { y ->
-            if (y < 1 || y >= h - 1) return@parallel
-            val o = y * w
-            var x = 1
-            while (x < w - 1) {
-                if (isGreen(x, y)) {
-                    val g = (src[o + x].toInt() and 0xFFFF).toFloat()
-                    val a = (src[o - w + x - 1].toInt() and 0xFFFF).toFloat(); val b = (src[o - w + x + 1].toInt() and 0xFFFF).toFloat()
-                    val c = (src[o + w + x - 1].toInt() and 0xFFFF).toFloat(); val d = (src[o + w + x + 1].toInt() and 0xFFFF).toFloat()
+        val T = 64
+        val tw = (w + T - 1) / T; val th = (h + T - 1) / T
+        val sum = DoubleArray(tw * th); val cnt = IntArray(tw * th)
+        // Which green kind sits on even rows: its log ratio counts +, the other kind's -.
+        val evenRowGreenIsFirst = redY == 0
+        val rowsPer = T
+        parallel(th) { ty ->
+            val ls = DoubleArray(tw); val lc = IntArray(tw)
+            for (y in maxOf(1, ty * rowsPer) until minOf(h - 1, (ty + 1) * rowsPer)) {
+                val o = y * w
+                val sign = if (((y and 1) == 0) == evenRowGreenIsFirst) 1.0 else -1.0
+                for (x in 1 until w - 1) {
+                    if (!isGreen(x, y)) continue
+                    val g = (lin[o + x].toInt() and 0xFFFF).toFloat()
+                    if (g < 0.02f * LIN || g > 0.9f * LIN) continue
+                    val a = (lin[o - w + x - 1].toInt() and 0xFFFF).toFloat(); val b = (lin[o - w + x + 1].toInt() and 0xFFFF).toFloat()
+                    val c = (lin[o + w + x - 1].toInt() and 0xFFFF).toFloat(); val d = (lin[o + w + x + 1].toInt() and 0xFFFF).toFloat()
                     val diag = (a + b + c + d) * 0.25f
                     val spread = maxOf(maxOf(a, b), maxOf(c, d)) - minOf(minOf(a, b), minOf(c, d))
-                    val thr = 0.04f * maxOf(g, diag) + 0.002f * LIN
-                    val diff = diag - g
-                    if (abs(diff) < thr && spread < 2f * thr) lin[o + x] = (g + 0.5f * diff).coerceIn(0f, 65535f).toInt().toShort()
+                    if (spread > 0.08f * diag || diag <= 0f) continue // edges and texture would bias it
+                    val lr = ln((g / diag).toDouble()).coerceIn(-0.1, 0.1)
+                    ls[x / T] += sign * lr; lc[x / T]++
                 }
-                x++
+            }
+            for (tx in 0 until tw) { sum[ty * tw + tx] = ls[tx]; cnt[ty * tw + tx] = lc[tx] }
+        }
+        // Per tile: log(first kind / second kind); fill thin tiles from the frame mean, then smooth 3x3.
+        var tot = 0.0; var totN = 0
+        for (i in sum.indices) { tot += sum[i]; totN += cnt[i] }
+        if (totN < 1000) return
+        val global = tot / totN
+        val field = DoubleArray(tw * th) { i -> if (cnt[i] >= 200) sum[i] / cnt[i] else global }
+        val smooth = DoubleArray(tw * th)
+        for (ty in 0 until th) for (tx in 0 until tw) {
+            var s = 0.0; var n = 0
+            for (dy in -1..1) for (dx in -1..1) {
+                val yy = ty + dy; val xx = tx + dx
+                if (yy in 0 until th && xx in 0 until tw) { s += field[yy * tw + xx]; n++ }
+            }
+            smooth[ty * tw + tx] = s / n
+        }
+        parallel(h) { y ->
+            val o = y * w
+            val first = ((y and 1) == 0) == evenRowGreenIsFirst
+            val fy = (y.toFloat() / T - 0.5f).coerceIn(0f, th - 1f)
+            val y0 = fy.toInt().coerceAtMost(th - 1); val y1 = minOf(y0 + 1, th - 1); val ty = fy - y0
+            for (x in 0 until w) {
+                if (!isGreen(x, y)) continue
+                val fx = (x.toFloat() / T - 0.5f).coerceIn(0f, tw - 1f)
+                val x0 = fx.toInt().coerceAtMost(tw - 1); val x1 = minOf(x0 + 1, tw - 1); val tx = fx - x0
+                val lr = (smooth[y0 * tw + x0] * (1 - tx) + smooth[y0 * tw + x1] * tx) * (1 - ty) +
+                    (smooth[y1 * tw + x0] * (1 - tx) + smooth[y1 * tw + x1] * tx) * ty
+                // lr = log(first kind / second kind): bring each half way to the middle.
+                val gain = exp((if (first) -0.5 else 0.5) * lr).toFloat()
+                val v = (lin[o + x].toInt() and 0xFFFF) * gain
+                lin[o + x] = v.coerceIn(0f, 65535f).toInt().toShort()
             }
         }
     }
