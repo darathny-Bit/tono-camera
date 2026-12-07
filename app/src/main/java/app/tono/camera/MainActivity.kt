@@ -91,6 +91,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var previewView: PreviewView
     private lateinit var focusRing: FocusRing
+    private lateinit var faceBoxes: FaceBoxes
     private lateinit var grid: View
     private lateinit var shutter: ShutterButton
     private lateinit var thumbnail: ImageView
@@ -143,6 +144,13 @@ class MainActivity : AppCompatActivity() {
     /** Last tap-to-focus point, 0..1 across and down the viewfinder, and when it was set. */
     private var focusPoint: Triple<Float, Float, Long>? = null
     private var focusLocked = false
+    /** The current focus point came from face tracking, not a tap. */
+    private var focusFromFace = false
+    /** Faces in the viewfinder (view pixels), the followed one first, and when they were seen. */
+    @Volatile private var faces: List<android.graphics.RectF> = emptyList()
+    private var facesAt = 0L
+    private var lastFaceFocus: android.graphics.RectF? = null
+    private var lastFaceFocusAt = 0L
     @Volatile private var focusDioptres: Float? = null
     private val recipes by lazy { RecipeStore(this) }
     private var flashMode = ImageCapture.FLASH_MODE_AUTO
@@ -222,6 +230,7 @@ class MainActivity : AppCompatActivity() {
         nightGuide = findViewById(R.id.nightGuide)
         previewView = findViewById(R.id.preview)
         focusRing = findViewById(R.id.focusRing)
+        faceBoxes = findViewById(R.id.faceBoxes)
         grid = findViewById(R.id.grid)
         shutter = findViewById(R.id.shutter)
         thumbnail = findViewById(R.id.thumbnail)
@@ -1016,6 +1025,7 @@ class MainActivity : AppCompatActivity() {
         cam.cameraControl.startFocusAndMetering(builder.build())
         focusPoint = Triple(x / previewView.width, y / previewView.height, android.os.SystemClock.elapsedRealtime())
         focusLocked = lock
+        focusFromFace = false
         focusRing.show(x, y, locked = lock)
         lockBadge.visibility = if (lock) View.VISIBLE else View.GONE
         if (!lock) resetExposure()
@@ -1130,8 +1140,68 @@ class MainActivity : AppCompatActivity() {
     /** The lens style, aperture and focus for the photo about to be taken, if a lens is on. */
     private fun currentLensShot(): LensShot? = activeLens()?.let { st ->
         val (fx, fy) = focusPointInPhoto() ?: (null to null)
-        LensShot(st, lensAperture, fx, fy, focusDioptres)
+        LensShot(st, lensAperture, fx, fy, focusDioptres, facesInPhoto())
     }
+
+    /** Faces seen in the last moment, as 0..1 boxes of the upright photo (for the lens-style blur). */
+    private fun facesInPhoto(): List<FloatArray> {
+        if (android.os.SystemClock.elapsedRealtime() - facesAt > 1500) return emptyList()
+        val vw = previewView.width.toFloat(); val vh = previewView.height.toFloat()
+        if (vw <= 0f || vh <= 0f) return emptyList()
+        return faces.map { r ->
+            val pts = listOf(r.left / vw to r.top / vh, r.right / vw to r.bottom / vh).map { (u, v) ->
+                when (currentRotation) {
+                    Surface.ROTATION_90 -> v to 1f - u
+                    Surface.ROTATION_270 -> 1f - v to u
+                    Surface.ROTATION_180 -> 1f - u to 1f - v
+                    else -> u to v
+                }
+            }
+            floatArrayOf(minOf(pts[0].first, pts[1].first), minOf(pts[0].second, pts[1].second),
+                maxOf(pts[0].first, pts[1].first), maxOf(pts[0].second, pts[1].second))
+        }
+    }
+
+    /**
+     * Face tracking: show brackets round faces, and keep focus and exposure on the main face
+     * unless the photographer tapped somewhere in the last few seconds (or locked focus).
+     */
+    private fun onFaces(found: List<android.graphics.RectF>) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (found.isEmpty()) {
+            if (now - facesAt > 700) { faces = emptyList(); faceBoxes.clear() }
+            return
+        }
+        val vw = previewView.width; val vh = previewView.height
+        val main = FaceTracker.pick(found, vw, vh) ?: return
+        faces = listOf(main) + found.filter { it !== main }
+        facesAt = now
+        faceBoxes.show(main, found.filter { it !== main })
+        val tapActive = focusPoint?.let { (_, _, at) -> !focusFromFace && (focusLocked || now - at < 5500) } ?: false
+        if (tapActive || busy) return
+        val last = lastFaceFocus
+        val moved = last == null || kotlin.math.hypot(main.centerX() - last.centerX(), main.centerY() - last.centerY()) > 0.06f * maxOf(vw, vh) ||
+            kotlin.math.abs(main.width() - last.width()) > 0.25f * last.width()
+        if (!moved && now - lastFaceFocusAt < 2500) {
+            focusPoint = Triple(main.centerX() / vw, main.centerY() / vh, now)
+            return
+        }
+        val cam = camera ?: return
+        val factory = previewView.meteringPointFactory
+        // Meter on the face itself (a point sized to the face), focus on its middle.
+        val size = (maxOf(main.width(), main.height()) / maxOf(vw, vh)).coerceIn(0.05f, 0.3f)
+        val point = factory.createPoint(main.centerX(), main.centerY(), size)
+        cam.cameraControl.startFocusAndMetering(
+            FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
+                .setAutoCancelDuration(3, java.util.concurrent.TimeUnit.SECONDS).build()
+        )
+        focusPoint = Triple(main.centerX() / vw, main.centerY() / vh, now)
+        focusFromFace = true
+        focusLocked = false
+        lastFaceFocus = android.graphics.RectF(main)
+        lastFaceFocusAt = now
+    }
+
 
     private fun lensDepthWarning(lensShot: LensShot?) {
         if (lensShot != null && DepthEstimator.status.startsWith("FAILED")) {
@@ -1237,7 +1307,7 @@ class MainActivity : AppCompatActivity() {
         blink()
         // The phone's own night mode also takes a few seconds: show the same steady guide.
         val guideJob = if (mode == Mode.NIGHT) startNightGuideTimer() else null
-        ic.takePicture(cameraExecutor, object : ImageCapture.OnImageCapturedCallback() {
+        val fire = { ic.takePicture(cameraExecutor, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
                 runOnUiThread { guideJob?.cancel(); endNightGuide() }
                 CaptureTimings.captured(shot)
@@ -1272,7 +1342,12 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this@MainActivity, "Capture failed", Toast.LENGTH_SHORT).show()
                 }
             }
-        })
+        }) }
+        // Photo: lowest ISO the hand allows (longer exposure instead of gain), so no grain.
+        if (mode == Mode.PHOTO) lifecycleScope.launch {
+            planLowIsoExposure()?.let { Log.i(TAG, "Photo exposure: $it"); motionStatus = it; delay(settleMs()) }
+            fire()
+        } else fire()
     }
 
     /**
@@ -1485,11 +1560,11 @@ class MainActivity : AppCompatActivity() {
                     manualPlan = planNightExposure(hdr)
                     Log.i(TAG, "Night exposure: ${manualPlan ?: "auto (+1 EV)"}")
                     if (manualPlan != null) delay(manualNight!!.first / 1_000_000 * 2 + 300)
-                } else if (photo && !rich) {
-                    planMotionExposure()?.let { plan ->
+                } else if (photo) {
+                    planLowIsoExposure()?.let { plan ->
                         Log.i(TAG, "Photo exposure: $plan")
                         motionStatus = plan
-                        delay(150)
+                        delay(settleMs())
                     }
                 }
                 // A stop brighter than usual; averaging the frames takes the extra noise back out.
@@ -1508,7 +1583,9 @@ class MainActivity : AppCompatActivity() {
                 val dir = java.io.File(java.io.File(cacheDir, "stack"), shot.toString() + "_" + System.nanoTime()).apply { mkdirs() }
                 var rotation = 0
                 val start = android.os.SystemClock.elapsedRealtime()
-                val maxFrames = when { photo && !rich -> Tuning.night.photoFrames; rich -> NightMerge.RICH_FRAMES; else -> NightMerge.MAX_FRAMES }
+                // When even the longest steady exposure needs some gain, merge more frames so it stays clean.
+                val extra = manualNight?.let { (_, iso) -> lowIsoBase?.let { base -> when { iso > 8 * base -> 3; iso > 4 * base -> 2; iso > 2 * base -> 1; else -> 0 } } } ?: 0
+                val maxFrames = when { photo && !rich -> Tuning.night.photoFrames + extra; rich -> NightMerge.RICH_FRAMES + extra; else -> NightMerge.MAX_FRAMES }
                 while (frames.size < maxFrames) {
                     val elapsed = android.os.SystemClock.elapsedRealtime() - start
                     if (!quick && elapsed >= NightMerge.HOLD_MS && frames.size >= NightMerge.MIN_FRAMES) break
@@ -1553,7 +1630,7 @@ class MainActivity : AppCompatActivity() {
                         val developed = RawStackDeveloper.develop(merged, softHighlights = !quick)
                         rotation = RawStackDeveloper.turnOf(merged)
                         progress(0.7f)
-                        val micro = if (quick) Tuning.night.microContrast else 0f
+                        val micro = if (quick) Tuning.night.pop else 0f
                         val fusion = when { rich -> Tuning.night.fusionRich; photo -> Tuning.night.fusionPhoto; else -> Tuning.night.fusionNight }
                         stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro, fusion, neural = !quick) { p -> progress(0.7f + 0.3f * p) }
                         stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)"
@@ -1932,6 +2009,10 @@ class MainActivity : AppCompatActivity() {
                 delay(350)
                 if (busy || (mode != Mode.PHOTO && mode != Mode.NIGHT)) { motionPrev = null; continue }
                 val bmp = try { previewView.bitmap } catch (_: Exception) { null } ?: continue
+                if (mode == Mode.PHOTO && Tuning.faceTracking) {
+                    val found = try { FaceTracker.detect(bmp) } catch (t: Throwable) { Log.w(TAG, "faces", t); emptyList() }
+                    onFaces(found)
+                } else if (faces.isNotEmpty()) { faces = emptyList(); faceBoxes.clear() }
                 val small = withContext(Dispatchers.Default) {
                     val mw = 160; val mh = (160f * bmp.height / bmp.width).toInt().coerceIn(40, 400)
                     val sb = android.graphics.Bitmap.createScaledBitmap(bmp, mw, mh, true)
@@ -1969,18 +2050,53 @@ class MainActivity : AppCompatActivity() {
         return moving.toFloat() / k
     }
 
-    /**
-     * Photo: when the scene moves (wind in trees), each frame exposes at most [Tuning.night.motionPhotoMs]
-     * at a higher ISO, so leaves are frozen; the merge takes the extra noise back out.
-     */
-    private fun planMotionExposure(): String? {
-        if (sceneMotion < Tuning.night.motionThreshold) return null
-        return planShortExposure(Tuning.night.motionPhotoMs)?.let { "motion ${"%.3f".format(sceneMotion)}: $it" }
-    }
-
     private fun cam0() = camera
 
-    /** Caps each frame's exposure at [targetMs], raising ISO (at most 4x the preview's) to keep the brightness. */
+    /** Time for a manual exposure to reach the sensor: two frames of it, at least 150 ms. */
+    private fun settleMs(): Long = maxOf(150L, (manualNight?.first ?: 0L) / 1_000_000 * 2 + 100)
+
+    /** The sensor's lowest ISO, once known. */
+    private var lowIsoBase: Int? = null
+
+    /**
+     * Photo: shoot at the sensor's lowest ISO and let the exposure run longer instead, as long as
+     * the hand (gyro) and the scene allow; only what's left goes to gain. Darath wants clean,
+     * grain-free pictures. [brightness] scales the exposure (Rich shoots a little darker).
+     * Returns a description, or null when the camera's own choice is already as good.
+     */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun planLowIsoExposure(brightness: Double = 1.0): String? {
+        val cam = camera ?: return null
+        val st = lastSettled ?: return null
+        val e = st.exposureNs ?: return null
+        val iso = st.iso ?: return null
+        val info = Camera2CameraInfo.from(cam.cameraInfo)
+        val caps = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: return null
+        if (CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR !in caps) return null
+        val isoR = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE) ?: return null
+        val expR = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE) ?: return null
+        lowIsoBase = isoR.lower
+        val total = e.toDouble() * iso * brightness
+        // Longest exposure that stays sharp: from the gyro, and short when the scene moves.
+        val steadyMs = when {
+            shake < 0.015f -> Tuning.night.lowIsoBracedMs
+            shake < 0.05f -> Tuning.night.lowIsoSteadyMs
+            shake < 0.12f -> Tuning.night.lowIsoHandMs
+            else -> Tuning.night.lowIsoShakyMs
+        }
+        val moving = sceneMotion >= Tuning.night.motionThreshold
+        val capMs = if (moving) minOf(steadyMs, Tuning.night.lowIsoMotionMs) else steadyMs
+        val cap = minOf((capMs * 1_000_000).toLong(), expR.upper)
+        val t = (total / isoR.lower).toLong().coerceIn(expR.lower, maxOf(expR.lower, cap))
+        val newIso = (total / t).roundToInt().coerceIn(isoR.lower, isoR.upper)
+        // Nothing to gain: the camera already chose (about) the lowest ISO.
+        if (newIso >= iso * 9 / 10 && brightness == 1.0) return null
+        manualNight = t to newIso
+        useNeutralTonemap()
+        return "low ISO: ${e / 1_000_000.0}ms ISO$iso -> ${t / 1_000_000.0}ms ISO$newIso (shake ${"%.3f".format(shake)}${if (moving) ", moving" else ""})"
+    }
+
+    /** Caps each frame's exposure at [targetMs], raising ISO (at most 2x the preview's: Darath wants low ISO) to keep the brightness. */
     @OptIn(ExperimentalCamera2Interop::class)
     private fun planShortExposure(targetMs: Float): String? {
         val cam = camera ?: return null
@@ -1995,7 +2111,7 @@ class MainActivity : AppCompatActivity() {
         val isoR = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE) ?: return null
         val total = e.toDouble() * iso
         // Don't push past 4x the preview's ISO or the sensor's limit; then expose as short as that allows.
-        val maxIso = minOf(isoR.upper, iso * 4)
+        val maxIso = minOf(isoR.upper, iso * 2)
         val t = maxOf(target, (total / maxIso).toLong()).coerceAtMost(e)
         if (t >= e * 9 / 10) return null
         val newIso = (total / t).roundToInt().coerceIn(isoR.lower, isoR.upper)
@@ -2218,6 +2334,8 @@ class MainActivity : AppCompatActivity() {
             val note = when {
                 superResActive() && richOn() && activeLens() == null -> ", built from ${superFrames()} frames (Rich is for 12 MP)"
                 superResActive() -> ", built from ${superFrames()} frames (hold still for a moment)"
+                hiResWanted() && lens != Lens.MAIN -> ". 25 and 50 MP work on the main camera (1x and 2x)"
+                hiResWanted() && look is FilmLook -> ". 25 and 50 MP aren't available with film recipes"
                 else -> ""
             }
             Toast.makeText(this, "Photos at ${size.width}×${size.height}, $mp MP$note", Toast.LENGTH_SHORT).show()

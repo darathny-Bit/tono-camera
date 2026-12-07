@@ -9,12 +9,15 @@ look or film recipe works with either lens.
 | **Lumen 28** | a modern aspherical 28 mm f/1.4 | Crisp and contrasty from wide open, calm soft-edged bokeh, about 1.5 stops of corner darkening, neutral colour |
 | **Nocturne 50** | a classic 50 mm f/1.2 | A soft glow over a sharp core, gentle blur with subtle soft-edged highlight discs, about 2.2 stops of corner darkening, a slightly warm cast. Cleans up as it is stopped down |
 
-**Gentle bokeh on purpose.** Darath asked for the natural blur of a real lens at f/2.8 to f/4, never
-the wall of blur of f/1.2, with subtle highlight discs. So the blur is never stronger than a real
-lens at f/2.8: the widest setting draws f/2.8 blur, f/2.8 draws about f/4.4, and f/8 is f/8. Discs
+**Gentle bokeh on purpose.** Darath asked for the natural blur of a real lens, never the wall of
+blur of f/1.2, with subtle highlight discs, and then (2026-12-07) for subtler blur still. So the blur
+is never stronger than a real lens at f/4: the widest setting draws f/4 blur, f/2.8 draws about
+f/5.3, and f/8 is f/8. The largest disc is 3.6% of the long side, and things in front of the focus
+plane (the ground) get 55% of the lens's blur, so the floor never looks like tilt-shift. Discs
 are round, soft-edged (the rim is dimmer than the middle) and clipped highlights get only a small
 brightness boost. Corner darkening and glow still follow the aperture setting. The knobs are
-`WIDEST_BLUR_APERTURE`, `rim` and `highlightGain` in `LensStyle.kt`.
+`WIDEST_BLUR_APERTURE`, `rim` and `highlightGain` in `LensStyle.kt`, and `MAX_RADIUS_FRACTION` and
+`FOREGROUND_SCALE` in `LensRenderer.kt`.
 
 The names and all numbers are Tono's own. No Leica assets, profiles or branding are used.
 
@@ -64,7 +67,7 @@ Synthetic photos with exactly known depth go through the same code as real photo
 | Check | Target |
 |---|---|
 | Blur disc width vs a real lens at the aperture the blur is drawn at | within ±10% or 4 px of 1600 |
-| Blur never stronger than a real lens at f/2.8 | widest setting draws f/2.8; f/2.8 draws f/3.9 to f/4.6 |
+| Blur never stronger than a real lens at f/4 | widest setting draws f/4; f/2.8 draws f/5 to f/5.8 |
 | Blur shrinks at every step down the apertures | always |
 | Fine detail kept at the focus plane, wide open | Lumen ≥ 88%, Nocturne ≥ 70% (its glow) |
 | Fine detail left 4 m behind a subject at 1 m | ≤ 5% |

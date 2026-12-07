@@ -246,15 +246,15 @@ class LensBenchmarkTest {
         assertTrue(n > 3 * l)
     }
 
-    @Test fun blurIsNeverStrongerThanARealLensAtF28() {
+    @Test fun blurIsNeverStrongerThanARealLensAtF4() {
         for (style in LensStyle.ALL) {
             val drawn = style.apertures.map { style.blurAperture(it) }
             record("Blur drawn as (by aperture setting)", style, style.apertures.zip(drawn).joinToString(", ") { "f/%s as f/%.1f".format(LensStyle.formatAperture(it.first), it.second) })
-            assertEquals("${style.label}: widest setting should draw f/2.8 blur", LensStyle.WIDEST_BLUR_APERTURE, drawn.first(), 1e-6)
+            assertEquals("${style.label}: widest setting should draw f/4 blur", LensStyle.WIDEST_BLUR_APERTURE, drawn.first(), 1e-6)
             assertEquals("${style.label}: smallest setting should be itself", style.apertures.last(), drawn.last(), 1e-6)
             assertTrue("${style.label}: blur aperture must rise with the setting", drawn.zipWithNext().all { it.first < it.second })
-            // Darath's preferred range: the wide half of the ring sits between f/2.8 and f/4.5.
-            assertTrue("${style.label}: f/2.8 setting draws f/${style.blurAperture(2.8)}", style.blurAperture(2.8) in 3.9..4.6)
+            // Darath wants it subtle (2026-12-07): the f/2.8 setting draws about f/5 to f/5.8.
+            assertTrue("${style.label}: f/2.8 setting draws f/${style.blurAperture(2.8)}", style.blurAperture(2.8) in 5.0..5.8)
         }
     }
 

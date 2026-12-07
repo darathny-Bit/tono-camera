@@ -19,6 +19,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Colour tests
         run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.colour.*'
+      - name: Micro-contrast pop tests
+        run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.pop.*'
       - name: Show report
         if: always()
         run: cat app/build/reports/colour/colour-report.md >> "$GITHUB_STEP_SUMMARY" || echo "No colour report" >> "$GITHUB_STEP_SUMMARY"
