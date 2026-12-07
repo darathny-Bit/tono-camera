@@ -63,7 +63,7 @@ class ColourStepOnPhoneTest {
      * Proves the look really changes the saved photo on the phone (not just in unit tests):
      * develop the same frame with Natural and each look, then compare the saved files.
      */
-    @Test fun looksVisiblyChangeTheSavedPhoto() = runBlocking {
+    @Test fun looksVisiblyChangeTheSavedPhoto() = runBlocking<Unit> {
         val jpeg = testJpeg(1600, 1200)
         suspend fun developed(look: Look): IntArray {
             val (uri, thumb) = PhotoDeveloper.developAndSave(context, jpeg, 0, false, look)

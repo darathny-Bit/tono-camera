@@ -26,6 +26,13 @@ object Budgets {
     const val PREVIEW_LONGEST_GAP = 100.0
     /** Colour step on a 12 MP photo, on the phone (all cores). */
     const val COLOUR_STEP_12MP = 350.0
+    /** Standard Photo RAW burst, shooting 5 as fast as possible: tap until the shutter is free again. */
+    const val BURST_PRESS_TO_READY = 700.0
+    /** Tap to saved for the first of the 5, and for the fifth (it waits for the four merges before it). */
+    const val BURST_FIRST_SAVED = 3000.0
+    const val BURST_FIFTH_SAVED = 10000.0
+    /** Extra app memory (PSS) at the busiest moment of the 5-shot burst. */
+    const val BURST_PEAK_MEMORY_MB = 900.0
 }
 
 /** Collects CaptureTimings events while a test runs. */
