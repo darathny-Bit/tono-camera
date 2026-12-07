@@ -1262,7 +1262,8 @@ class MainActivity : AppCompatActivity() {
                         if (++saved < 2) return@runOnUiThread
                         CaptureTimings.captured(shot)
                         busy = false
-                        lifecycleScope.launch {
+                        processing(+1)
+                        ShotProcessing.scope.launch {
                             try {
                                 val (uri, thumb) = try {
                                     if (zoom < 0.99) error("zoom below 1x")
@@ -1280,9 +1281,10 @@ class MainActivity : AppCompatActivity() {
                                 showThumb(thumb)
                             } catch (t: Throwable) {
                                 Log.e(TAG, "Save failed", t)
-                                Toast.makeText(this@MainActivity, "Couldn't save photo", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(applicationContext, "Couldn't save photo", Toast.LENGTH_SHORT).show()
                             } finally {
                                 dng.delete(); jpg.delete()
+                                processing(-1)
                             }
                         }
                     }
@@ -1294,7 +1296,7 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         busy = false
                         dng.delete(); jpg.delete()
-                        Toast.makeText(this@MainActivity, "Capture failed", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(applicationContext, "Capture failed", Toast.LENGTH_SHORT).show()
                     }
                 }
             },
@@ -1304,6 +1306,7 @@ class MainActivity : AppCompatActivity() {
     private fun takePhoto() {
         val ic = imageCapture ?: return
         if (queueFull()) return
+        ShotProcessing.shutterPressed(applicationContext)
         if (mode == Mode.NIGHT && !nightUsesExtension) {
             takeNightStack(ic)
             return
@@ -1342,8 +1345,10 @@ class MainActivity : AppCompatActivity() {
         blink()
         // The phone's own night mode also takes a few seconds: show the same steady guide.
         val guideJob = if (mode == Mode.NIGHT) startNightGuideTimer() else null
+        var arrived = false
         val fire = { ic.takePicture(cameraExecutor, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
+                arrived = true
                 runOnUiThread { guideJob?.cancel(); endNightGuide() }
                 CaptureTimings.captured(shot)
                 val rotation = image.imageInfo.rotationDegrees
@@ -1351,7 +1356,7 @@ class MainActivity : AppCompatActivity() {
                 // Ready for the next shot while this one is developed and saved.
                 runOnUiThread { busy = false }
                 processing(+1)
-                lifecycleScope.launch {
+                ShotProcessing.scope.launch {
                     try {
                         val (uri, thumb) = PhotoDeveloper.developAndSave(
                             applicationContext, bytes, rotation, mirror, chosenLook, lensShot,
@@ -1363,7 +1368,7 @@ class MainActivity : AppCompatActivity() {
                         showThumb(thumb)
                     } catch (t: Throwable) {
                         Log.e(TAG, "Save failed", t)
-                        Toast.makeText(this@MainActivity, "Couldn't save photo", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(applicationContext, "Couldn't save photo", Toast.LENGTH_SHORT).show()
                     } finally {
                         processing(-1)
                     }
@@ -1371,14 +1376,25 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onError(exception: ImageCaptureException) {
+                arrived = true
                 Log.e(TAG, "Capture failed", exception)
                 runOnUiThread {
                     guideJob?.cancel(); endNightGuide()
                     busy = false
-                    Toast.makeText(this@MainActivity, "Capture failed", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(applicationContext, "Capture failed", Toast.LENGTH_SHORT).show()
                 }
             }
         }) }
+        // Never leave the shutter locked on a frame that isn't coming (the phone's night mode takes longer).
+        lifecycleScope.launch {
+            delay(if (mode == Mode.NIGHT) 20_000L else FRAME_TIMEOUT_MS + 2_000L)
+            if (!arrived && busy) {
+                guideJob?.cancel(); endNightGuide()
+                busy = false
+                recoverFromStuckCapture(0)
+                Toast.makeText(applicationContext, "Capture failed", Toast.LENGTH_SHORT).show()
+            }
+        }
         // Photo: lowest ISO the hand allows (longer exposure instead of gain), so no grain.
         if (mode == Mode.PHOTO) lifecycleScope.launch {
             planLowIsoExposure()?.let { Log.i(TAG, "Photo exposure: $it"); motionStatus = it; delay(settleMs()) }
@@ -1411,7 +1427,7 @@ class MainActivity : AppCompatActivity() {
         val mirror = lensFacing == CameraSelector.LENS_FACING_FRONT
         val lensShot = currentLensShot()
         blink()
-        lifecycleScope.launch {
+        ShotProcessing.scope.launch {
             try {
                 // A manual exposure left over would switch auto exposure (and the pre-flash) off.
                 if (manualNight != null) {
@@ -1423,10 +1439,10 @@ class MainActivity : AppCompatActivity() {
                     val dir = java.io.File(cacheDir, "flash").apply { mkdirs() }
                     val dng = java.io.File(dir, "$shot.dng"); val jpg = java.io.File(dir, "$shot.jpg")
                     try {
-                        captureRawPair(ic, dng, jpg)
+                        withFrameTimeout { captureRawPair(ic, dng, jpg) } ?: run { recoverFromStuckCapture(0); error("flash frame never arrived") }
                         jpg.readBytes() to 0
                     } finally { dng.delete(); jpg.delete() }
-                } else captureJpeg(ic)
+                } else withFrameTimeout { captureJpeg(ic) } ?: run { recoverFromStuckCapture(0); error("flash frame never arrived") }
                 CaptureTimings.captured(shot)
                 busy = false
                 processing(+1)
@@ -1447,7 +1463,7 @@ class MainActivity : AppCompatActivity() {
                 Log.e(TAG, "Flash capture failed", t)
                 flashStatus = "flash shot failed: ${t.javaClass.simpleName}: ${t.message}"
                 busy = false
-                Toast.makeText(this@MainActivity, "Capture failed", Toast.LENGTH_SHORT).show()
+                Toast.makeText(applicationContext, "Capture failed", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1472,7 +1488,7 @@ class MainActivity : AppCompatActivity() {
         countdown.textSize = 22f
         countdown.text = "${(support.size.width.toLong() * support.size.height / 1_000_000.0).roundToInt()} MP…"
         countdown.visibility = View.VISIBLE
-        lifecycleScope.launch {
+        ShotProcessing.scope.launch {
             provider.unbindAll()
             try {
                 val bytes = MaxResCapture.capture(applicationContext, support, settled, neutral)
@@ -1495,7 +1511,7 @@ class MainActivity : AppCompatActivity() {
                 countdown.textSize = 96f
                 bindCamera()
                 busy = false
-                Toast.makeText(this@MainActivity, "50 MP shot failed: ${t.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(applicationContext, "50 MP shot failed: ${t.message}", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -1520,7 +1536,7 @@ class MainActivity : AppCompatActivity() {
         countdown.textSize = 26f
         var restoreZoom: Float? = null
         var queued = false
-        lifecycleScope.launch {
+        ShotProcessing.scope.launch {
             try {
                 val frames = ArrayList<ByteArray>()
                 val dngs = ArrayList<java.io.File>()
@@ -1547,6 +1563,7 @@ class MainActivity : AppCompatActivity() {
                     Log.i(TAG, "High-res exposure: $it"); delay(150)
                 }
                 val began = android.os.SystemClock.elapsedRealtime()
+                var srStuck = false
                 if (Tuning.night.burst) {
                     // Every frame requested at once: the camera takes them back to back while earlier
                     // ones are still being saved, so the burst is short and people barely move. The
@@ -1578,19 +1595,22 @@ class MainActivity : AppCompatActivity() {
                     if (useRaw) {
                         val dng = java.io.File(dir, "${frames.size}.dng")
                         val jpg = java.io.File(dir, "${frames.size}.jpg")
-                        captureRawPair(ic, dng, jpg)
+                        if (withFrameTimeout { captureRawPair(ic, dng, jpg) } == null) { srStuck = true; break }
                         frames.add(jpg.readBytes()); jpg.delete()
                         dngs += dng
                     } else {
-                        val (bytes, rot) = captureJpeg(ic)
-                        if (frames.isEmpty()) rotation = rot
-                        frames.add(bytes)
+                        val got = withFrameTimeout { captureJpeg(ic) } ?: run { srStuck = true; null } ?: break
+                        if (frames.isEmpty()) rotation = got.second
+                        frames.add(got.first)
                     }
                     shutter.progress = 0.5f * (i + 1) / count
                     superFrameMs = (android.os.SystemClock.elapsedRealtime() - began) / (i + 1)
                     nightGuide.progress = (i + 1f) / count
                     nightGuide.secondsLeft = (((count - i - 1) * superFrameMs + 999) / 1000).toInt().coerceAtLeast(1)
                 }
+                if (srStuck) recoverFromStuckCapture(frames.size)
+                // Super-res needs at least two frames to work with.
+                if (frames.size < 2) error("the camera returned ${frames.size} frames")
                 CaptureTimings.captured(shot)
                 endNightGuide()
                 restoreZoom?.let { cam0()?.cameraControl?.setZoomRatio(it) }; restoreZoom = null
@@ -1656,7 +1676,7 @@ class MainActivity : AppCompatActivity() {
                 countdown.visibility = View.GONE
                 countdown.textSize = 96f
                 busy = false
-                Toast.makeText(this@MainActivity, "High-res photo failed: ${t.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(applicationContext, "High-res photo failed: ${t.message}", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -1699,7 +1719,7 @@ class MainActivity : AppCompatActivity() {
         }
         var manualPlan: String? = null
         var queued = false
-        lifecycleScope.launch {
+        ShotProcessing.scope.launch {
             try {
                 if (!quick) {
                     manualPlan = planNightExposure(hdr)
@@ -1753,20 +1773,21 @@ class MainActivity : AppCompatActivity() {
                     }
                     Log.i(TAG, "Burst of $maxFrames RAW frames in ${android.os.SystemClock.elapsedRealtime() - start} ms")
                 }
+                var stuck = false
                 while (frames.size < maxFrames) {
                     val elapsed = android.os.SystemClock.elapsedRealtime() - start
                     if (!quick && elapsed >= NightMerge.HOLD_MS && frames.size >= NightMerge.MIN_FRAMES) break
                     if (useRaw) {
                         val dng = java.io.File(dir, "${frames.size}.dng")
                         val jpg = java.io.File(dir, "${frames.size}.jpg")
-                        captureRawPair(ic, dng, jpg)
+                        if (withFrameTimeout { captureRawPair(ic, dng, jpg) } == null) { stuck = true; break }
                         frames += jpg.readBytes()
                         jpg.delete()
                         dngs += dng
                     } else {
-                        val (bytes, rot) = captureJpeg(ic)
-                        if (frames.isEmpty()) rotation = rot
-                        frames += bytes
+                        val got = withFrameTimeout { captureJpeg(ic) } ?: run { stuck = true; null } ?: break
+                        if (frames.isEmpty()) rotation = got.second
+                        frames += got.first
                     }
                     val now = android.os.SystemClock.elapsedRealtime() - start
                     val left = ((NightMerge.HOLD_MS - now + 999) / 1000).coerceAtLeast(0)
@@ -1777,6 +1798,8 @@ class MainActivity : AppCompatActivity() {
                     shutter.progress = if (quick) frames.size.toFloat() / maxFrames
                         else (now.toFloat() / NightMerge.HOLD_MS).coerceIn(0f, 1f)
                 }
+                if (stuck) recoverFromStuckCapture(frames.size)
+                if (frames.isEmpty()) error("the camera returned no frames")
                 CaptureTimings.captured(shot)
                 endNightGuide()
                 cam?.cameraControl?.setExposureCompensationIndex(priorIndex)
@@ -1837,7 +1860,7 @@ class MainActivity : AppCompatActivity() {
                 countdown.visibility = View.GONE
                 countdown.textSize = 96f
                 busy = false
-                Toast.makeText(this@MainActivity, if (rich) "Rich photo failed" else if (photo) "Photo failed" else "Night photo failed", Toast.LENGTH_SHORT).show()
+                Toast.makeText(applicationContext, if (rich) "Rich photo failed" else if (photo) "Photo failed" else "Night photo failed", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1890,6 +1913,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** One RAW+JPEG capture to files. */
+    /**
+     * One frame, or null when the camera doesn't deliver it in time. Darath saw shots stuck for
+     * over a minute (2026-12-07); a frame that hasn't come after a few seconds isn't coming.
+     */
+    private suspend fun <T> withFrameTimeout(block: suspend () -> T): T? {
+        val exposureMs = (manualNight?.first ?: 0L) / 1_000_000
+        return kotlinx.coroutines.withTimeoutOrNull(FRAME_TIMEOUT_MS + 2 * exposureMs) { block() }
+    }
+
+    /** A frame never came: log it, show it on the info screen and restart the camera so the next shot works. */
+    private fun recoverFromStuckCapture(got: Int) {
+        Log.w(TAG, "Camera stopped delivering frames after $got; rebinding")
+        stuckStatus = "frames stopped after $got at ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())}; camera restarted"
+        bindCamera()
+    }
+    private var stuckStatus = "none"
+
     private suspend fun captureRawPair(ic: ImageCapture, dng: java.io.File, jpg: java.io.File) =
         kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
             var saved = 0
@@ -2159,6 +2199,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        ShotProcessing.onChange = { n -> showProcessingBadge(n) }
+        showProcessingBadge(ShotProcessing.count)
         if (Updater.isDue(this)) checkForUpdate(showResult = false)
         startMotionWatch()
         sensorManager?.let { sm ->
@@ -2173,6 +2215,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        ShotProcessing.onChange = null
         motionJob?.cancel(); motionJob = null
         sensorManager?.unregisterListener(levelListener)
         sensorManager?.unregisterListener(gyroListener)
@@ -2418,15 +2461,21 @@ class MainActivity : AppCompatActivity() {
     /** Every standard Photo shot is a short RAW merge (at the standard size; 25/50 MP use SuperRes). */
     private fun photoStackActive() = mode == Mode.PHOTO && rawStackBound && resLevel() == 0 &&
         look !is FilmLook && flashMode != ImageCapture.FLASH_MODE_ON
-    private val stackLock = kotlinx.coroutines.sync.Mutex()
+    /** Merges run one at a time, also across a recreated screen. */
+    private val stackLock get() = ShotProcessing.stackLock
 
-    /** Photos captured but not yet saved; the badge on the thumbnail spins while there are any. */
-    private var processingCount = 0
+    /**
+     * Photos captured but not yet saved; the badge on the thumbnail spins while there are any.
+     * The count lives in [ShotProcessing], which keeps saving them after Tono leaves the screen.
+     */
+    private val processingCount get() = ShotProcessing.count
     private fun processing(delta: Int) {
         runOnUiThread {
-            processingCount = (processingCount + delta).coerceAtLeast(0)
-            findViewById<View>(R.id.processingBadge)?.visibility = if (processingCount > 0) View.VISIBLE else View.GONE
+            if (delta > 0) ShotProcessing.begin(applicationContext) else ShotProcessing.end(applicationContext)
         }
+    }
+    private fun showProcessingBadge(n: Int) {
+        findViewById<View>(R.id.processingBadge)?.visibility = if (n > 0) View.VISIBLE else View.GONE
     }
     /** Too many multi-frame shots waiting would run out of memory: ask for a moment instead. */
     private fun queueFull(): Boolean {
@@ -2551,7 +2600,7 @@ class MainActivity : AppCompatActivity() {
                     is Updater.State.UpToDate -> getString(R.string.updates_up_to_date)
                     is Updater.State.Failed -> state.message
                 }
-                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                Toast.makeText(applicationContext, msg, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -2565,6 +2614,7 @@ class MainActivity : AppCompatActivity() {
                     "\n\nViewfinder: $lookStatus\nTone curve: $tonemapStatus\nFilm RAW: $rawStatus" +
                     "\nNight/Rich: ${if (rawStackBound) "Tono RAW merge" else if (nightUsesExtension) "phone night mode" else "Tono JPEG merge"}; last: $stackStatus" +
                     "\nFlash: $flashStatus" +
+                    "\nStuck frames: $stuckStatus" +
                     "\nProcessing: ${GpuFilters.status}" +
                     "\nHigh-res (last): ${SuperRes.lastReport}" +
                     "\nSteady viewfinder: ${if (stabilisedPreview) "on" else if (stabiliseFailed) "not possible with this setup" else "not offered"}" +
@@ -2603,6 +2653,8 @@ class MainActivity : AppCompatActivity() {
     companion object {
         /** Shots allowed to wait for processing at once (each holds its frames in memory). */
         private const val MAX_QUEUED = 4
+        /** How long a single frame may take to arrive (plus twice its exposure) before the shot gives up on it. */
+        private const val FRAME_TIMEOUT_MS = 4000L
         private const val TAG = "Tono"
         private const val FILM_LOOK = "film"
         private const val DEFAULT_MAIN_FOCAL = 24.0

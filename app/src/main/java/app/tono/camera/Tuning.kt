@@ -76,7 +76,7 @@ data class NightParams(
     /** Faces in view: frames at most this long (1/125 s) so people stay sharp. */
     val lowIsoPeopleMs: Long = 8L,
     /** Photo/Rich: request all frames at once so they're taken back to back (false = one by one). */
-    val burst: Boolean = true,
+    val burst: Boolean = false, // all-at-once stalled after the first frame on Darath's phone (build 134-136)
     /** S-curve on plain (no lens style) RAW-stacked photos, 0 = off (ToneCurve). */
     val sCurve: Float = 0.35f,
     /** Leica-style micro-contrast pop on every shot except film recipes (MicroPop; 0 = off, 1 = tuned look). */
