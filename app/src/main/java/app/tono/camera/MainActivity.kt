@@ -561,6 +561,16 @@ class MainActivity : AppCompatActivity() {
 
         val previewBuilder = Preview.Builder().setResolutionSelector(selector)
         reportPreviewFrames(previewBuilder)
+        // Steady viewfinder (the phone's own preview stabilisation), most useful at 2x / the 50mm style.
+        stabilisedPreview = false
+        if (!stabiliseFailed && mode != Mode.NIGHT) try {
+            val sel = CameraSelector.Builder().requireLensFacing(lensFacing).build()
+            val info = provider.availableCameraInfos.firstOrNull { sel.filter(listOf(it)).isNotEmpty() }
+            if (info != null && Preview.getPreviewCapabilities(info).isStabilizationSupported) {
+                previewBuilder.setPreviewStabilizationEnabled(true)
+                stabilisedPreview = true
+            }
+        } catch (t: Throwable) { Log.w(TAG, "Preview stabilisation check failed", t) }
         val preview = previewBuilder.build()
         preview.setSurfaceProvider(previewView.surfaceProvider)
 
@@ -646,6 +656,16 @@ class MainActivity : AppCompatActivity() {
         camera = try {
             provider.bindToLifecycle(this, cameraSelector, group.build())
         } catch (t: Throwable) {
+            if (stabilisedPreview) {
+                // Try again without stabilisation before giving up the live look.
+                Log.w(TAG, "Bind with preview stabilisation failed, retrying without", t)
+                stabiliseFailed = true
+                provider.unbindAll()
+                newEffect?.close()
+                effect = null
+                bindCamera()
+                return
+            }
             Log.e(TAG, "Bind with look failed, retrying without", t)
             lookFailed("bind: ${t.javaClass.simpleName}: ${t.message}")
             provider.unbindAll()
@@ -1294,6 +1314,8 @@ class MainActivity : AppCompatActivity() {
 
     /** How long one high-res frame took last time, for the guide's countdown. */
     private var superFrameMs = 350L
+    private var stabilisedPreview = false
+    private var stabiliseFailed = false
 
     /** High resolution from several handheld frames (see SuperRes). */
     private fun takeSuperResPhoto(ic: ImageCapture) {
@@ -1308,6 +1330,7 @@ class MainActivity : AppCompatActivity() {
         showNightGuide()
         nightGuide.secondsLeft = ((count * superFrameMs + 999) / 1000).toInt().coerceAtLeast(1)
         countdown.textSize = 26f
+        var restoreZoom: Float? = null
         lifecycleScope.launch {
             try {
                 val frames = ArrayList<ByteArray>()
@@ -1315,7 +1338,22 @@ class MainActivity : AppCompatActivity() {
                 val useRaw = rawStackBound && ic.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG
                 val dir = java.io.File(java.io.File(cacheDir, "stack"), "sr_" + System.nanoTime()).apply { mkdirs() }
                 var rotation = 0
-                val scale = superScale()
+                var scale = superScale()
+                // Zoomed in (the 50mm lens style is a 2x crop of the main camera): the phone would hand us
+                // digitally enlarged frames, and super-res on top of that only enlarges blur. Shoot the full
+                // field instead and crop the merged picture to the same framing afterwards.
+                val zs = cam0()?.cameraInfo?.zoomState?.value
+                val ratio1x = (1f / zoomBase()).coerceAtLeast(zs?.minZoomRatio ?: 1f)
+                val crop = if (zs != null && lens == Lens.MAIN) zs.zoomRatio / ratio1x else 1f
+                val cropShot = crop > 1.05f
+                // Cropping costs pixels: always build the finest grid then, so the crop keeps at least a standard photo's detail.
+                if (cropShot) scale = maxOf(scale, SuperRes.SCALE.toFloat())
+                if (cropShot) { restoreZoom = zs!!.zoomRatio; cam0()?.cameraControl?.setZoomRatio(ratio1x); delay(250) }
+                // Short frames, so handshake doesn't smear them: about 1/(2 x focal length) seconds.
+                val focalEq = mainEquivalentFocal() * crop.coerceAtLeast(1f)
+                planShortExposure((1000.0 / (2.0 * focalEq)).coerceIn(4.0, 20.0).toFloat())?.let {
+                    Log.i(TAG, "High-res exposure: $it"); delay(150)
+                }
                 val began = android.os.SystemClock.elapsedRealtime()
                 for (i in 0 until count) {
                     if (useRaw) {
@@ -1336,6 +1374,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 CaptureTimings.captured(shot)
                 endNightGuide()
+                restoreZoom?.let { cam0()?.cameraControl?.setZoomRatio(it) }; restoreZoom = null
                 countdown.text = "Processing…"
                 countdown.visibility = View.VISIBLE
                 val progress: (Float) -> Unit = { p -> runOnUiThread { shutter.progress = 0.5f + 0.5f * p } }
@@ -1361,6 +1400,14 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 if (merged == null) merged = SuperRes.merge(frames, scale, progress)
+                if (cropShot) {
+                    // Same framing as the viewfinder; real detail only (no enlarging back up).
+                    val full = merged!!
+                    val cw = (full.width / crop).roundToInt(); val ch = (full.height / crop).roundToInt()
+                    merged = android.graphics.Bitmap.createBitmap(full, (full.width - cw) / 2, (full.height - ch) / 2, cw, ch)
+                    if (merged !== full) full.recycle()
+                    SuperRes.lastReport += "; cropped ${"%.2f".format(crop)}x to ${cw}x$ch"
+                }
                 busy = false
                 shutter.progress = -1f
                 countdown.visibility = View.GONE
@@ -1375,6 +1422,7 @@ class MainActivity : AppCompatActivity() {
             } catch (t: Throwable) {
                 Log.e(TAG, "High-res capture failed", t)
                 endNightGuide()
+                restoreZoom?.let { cam0()?.cameraControl?.setZoomRatio(it) }
                 shutter.progress = -1f
                 countdown.visibility = View.GONE
                 countdown.textSize = 96f
@@ -1914,14 +1962,21 @@ class MainActivity : AppCompatActivity() {
      * Photo: when the scene moves (wind in trees), each frame exposes at most [Tuning.night.motionPhotoMs]
      * at a higher ISO, so leaves are frozen; the merge takes the extra noise back out.
      */
-    @OptIn(ExperimentalCamera2Interop::class)
     private fun planMotionExposure(): String? {
         if (sceneMotion < Tuning.night.motionThreshold) return null
+        return planShortExposure(Tuning.night.motionPhotoMs)?.let { "motion ${"%.3f".format(sceneMotion)}: $it" }
+    }
+
+    private fun cam0() = camera
+
+    /** Caps each frame's exposure at [targetMs], raising ISO (at most 4x the preview's) to keep the brightness. */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun planShortExposure(targetMs: Float): String? {
         val cam = camera ?: return null
         val st = lastSettled ?: return null
         val e = st.exposureNs ?: return null
         val iso = st.iso ?: return null
-        val target = (Tuning.night.motionPhotoMs * 1_000_000).toLong()
+        val target = (targetMs * 1_000_000).toLong()
         if (e < target * 13 / 10) return null
         val info = Camera2CameraInfo.from(cam.cameraInfo)
         val caps = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: return null
@@ -1935,7 +1990,7 @@ class MainActivity : AppCompatActivity() {
         val newIso = (total / t).roundToInt().coerceIn(isoR.lower, isoR.upper)
         manualNight = t to newIso
         useNeutralTonemap()
-        return "motion ${"%.3f".format(sceneMotion)}: ${e / 1_000_000.0}ms ISO$iso -> ${t / 1_000_000.0}ms ISO$newIso"
+        return "${e / 1_000_000.0}ms ISO$iso -> ${t / 1_000_000.0}ms ISO$newIso"
     }
 
     // ---------------------------------------------------------------- leveller
@@ -2172,6 +2227,7 @@ class MainActivity : AppCompatActivity() {
                     "\nNight/Rich: ${if (rawStackBound) "Tono RAW merge" else if (nightUsesExtension) "phone night mode" else "Tono JPEG merge"}; last: $stackStatus" +
                     "\nProcessing: ${GpuFilters.status}" +
                     "\nHigh-res (last): ${SuperRes.lastReport}" +
+                    "\nSteady viewfinder: ${if (stabilisedPreview) "on" else if (stabiliseFailed) "not possible with this setup" else "not offered"}" +
                     "\nWind/motion: now ${"%.3f".format(sceneMotion)}; last: $motionStatus" +
                     "\nNeural denoise: ${NeuralDenoise.status}" +
                     "\nAuto colour (last photo): ${PhotoDeveloper.lastAutoWeights}" +
