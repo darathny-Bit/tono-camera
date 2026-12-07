@@ -86,6 +86,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     // Runs the depth model for the lens styles (CPU, XNNPACK).
     implementation("org.tensorflow:tensorflow-lite:2.16.1")
+    // On-device face detection (bundled model, no network) for face tracking.
+    implementation("com.google.mlkit:face-detection:16.1.7")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")

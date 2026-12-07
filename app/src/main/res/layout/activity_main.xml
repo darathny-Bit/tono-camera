@@ -209,6 +209,15 @@
         app:layout_constraintStart_toStartOf="@id/preview"
         app:layout_constraintTop_toTopOf="@id/preview" />
 
+    <app.tono.camera.FaceBoxes
+        android:id="@+id/faceBoxes"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        app:layout_constraintBottom_toBottomOf="@id/preview"
+        app:layout_constraintEnd_toEndOf="@id/preview"
+        app:layout_constraintStart_toStartOf="@id/preview"
+        app:layout_constraintTop_toTopOf="@id/preview" />
+
     <View
         android:id="@+id/shutterBlink"
         android:layout_width="0dp"

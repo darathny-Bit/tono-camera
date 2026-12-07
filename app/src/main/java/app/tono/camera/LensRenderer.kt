@@ -27,8 +27,15 @@ object LensRenderer {
     /** Long side of the working image the blur is built at. */
     const val WORK_LONG_SIDE = 1024
 
-    /** Largest blur radius drawn, as a fraction of the long side (a 5.6% wide disc). */
-    const val MAX_RADIUS_FRACTION = 0.028
+    /** Largest blur radius drawn, as a fraction of the long side (a 3.6% wide disc). */
+    const val MAX_RADIUS_FRACTION = 0.018
+
+    /**
+     * Things nearer than the focus plane (the ground at the bottom of the frame) blur this much
+     * of the thin-lens size. Depth models overstate how near the foreground is, and a strongly
+     * blurred floor reads as fake "tilt-shift"; Darath wants it subtle.
+     */
+    const val FOREGROUND_SCALE = 0.55f
 
     private const val LAYERS = 24
 
@@ -63,14 +70,21 @@ object LensRenderer {
     }
 
     fun toStored(shot: LensShot, turn: Int): LensShot {
-        val fx = shot.focusX; val fy = shot.focusY
-        if (fx == null || fy == null) return shot
-        return when (((turn % 360) + 360) % 360) {
-            90 -> shot.copy(focusX = fy, focusY = 1f - fx)
-            180 -> shot.copy(focusX = 1f - fx, focusY = 1f - fy)
-            270 -> shot.copy(focusX = 1f - fy, focusY = fx)
-            else -> shot
+        val t = ((turn % 360) + 360) % 360
+        fun turnPoint(x: Float, y: Float): Pair<Float, Float> = when (t) {
+            90 -> y to 1f - x
+            180 -> 1f - x to 1f - y
+            270 -> 1f - y to x
+            else -> x to y
         }
+        val faces = shot.faces.map { f ->
+            val (ax, ay) = turnPoint(f[0], f[1]); val (bx, by) = turnPoint(f[2], f[3])
+            floatArrayOf(minOf(ax, bx), minOf(ay, by), maxOf(ax, bx), maxOf(ay, by))
+        }
+        val fx = shot.focusX; val fy = shot.focusY
+        if (fx == null || fy == null) return shot.copy(faces = faces)
+        val (nx, ny) = turnPoint(fx, fy)
+        return shot.copy(focusX = nx, focusY = ny, faces = faces)
     }
 
     /** Where the focus plane sits in the depth map and how depth-map units turn into dioptres. */
@@ -241,6 +255,7 @@ object LensRenderer {
                 val dd = abs(plan.dioptresPerUnit * (disp[i] - plan.focusDepth))
                 val knee = ROLL_OFF * plan.deadZoneDioptres
                 var r = dd * perDioptre * (dd * dd / (dd * dd + knee * knee))
+                if (disp[i] > plan.focusDepth) r *= FOREGROUND_SCALE
                 if (corner > 0f) {
                     val rho2 = ((x - cx) * (x - cx) + (y - cy) * (y - cy)) * invHalfDiag2
                     r = hypot(r, corner * rho2)
@@ -251,9 +266,38 @@ object LensRenderer {
             }
         }
 
+        keepFacesSharp(radius, w, h, shot.faces)
         val blur = scatter(lr, lg, lb, radius, layer, focusLayer.roundToInt(), w, h, shot)
         return Field(w, h, blur, soften(soften(blur[3], w, h), w, h), glow, shot, plan)
     }
+
+    /**
+     * Faces (and the hair round them) are never blurred: inside a soft ellipse round each face the
+     * blur radius goes to zero, easing back to normal over a margin so there is no visible edge.
+     */
+    internal fun keepFacesSharp(radius: FloatArray, w: Int, h: Int, faces: List<FloatArray>) {
+        for (f in faces) {
+            val fw = (f[2] - f[0]) * w; val fh = (f[3] - f[1]) * h
+            if (fw <= 1f || fh <= 1f) continue
+            val cx = (f[0] + f[2]) * 0.5f * w
+            val cy = (f[1] + f[3]) * 0.5f * h - 0.08f * fh  // a little upward, for hair
+            val ax = 0.5f * fw * FACE_GROW_X; val ay = 0.5f * fh * FACE_GROW_Y
+            val x0 = max(0, (cx - ax * 1.6f).toInt()); val x1 = min(w - 1, (cx + ax * 1.6f).toInt())
+            val y0 = max(0, (cy - ay * 1.6f).toInt()); val y1 = min(h - 1, (cy + ay * 1.6f).toInt())
+            for (y in y0..y1) for (x in x0..x1) {
+                val dx = (x - cx) / ax; val dy = (y - cy) / ay
+                val d = kotlin.math.sqrt(dx * dx + dy * dy)
+                // 1 inside the ellipse, easing to 0 by 1.6 times its size.
+                val keep = 1f - smooth(1f, 1.6f, d)
+                val i = y * w + x
+                radius[i] *= 1f - keep
+            }
+        }
+    }
+
+    /** How far beyond the detected face box stays sharp (hair, ears, chin). */
+    private const val FACE_GROW_X = 1.35f
+    private const val FACE_GROW_Y = 1.55f
 
     private fun smooth(a: Float, b: Float, x: Float): Float {
         val t = ((x - a) / (b - a)).coerceIn(0f, 1f)

@@ -11,6 +11,8 @@ object Tuning {
     @Volatile var directionalDemosaic = true
     /** RAW develop: even out the two green pixel kinds before the demosaic (no 2-pixel grid on smooth areas). */
     @Volatile var greenMatch = true
+    /** Photo: follow faces in the viewfinder for focus and exposure, and keep them sharp in lens styles. */
+    @Volatile var faceTracking = true
 }
 
 data class NightParams(
@@ -61,6 +63,16 @@ data class NightParams(
     val hdrBaseEps: Float = 0.04f,
     val richLocalContrast: Float = 0.3f,
     val richChroma: Float = 1.06f,
+    /**
+     * Low-ISO Photo exposure: longest frame time (ms) by hand steadiness from the gyro (braced,
+     * steady, normal hand, shaky) and when the scene moves. ISO only rises past the sensor's
+     * lowest when the frame can't get longer.
+     */
+    val lowIsoBracedMs: Long = 125L,
+    val lowIsoSteadyMs: Long = 66L,
+    val lowIsoHandMs: Long = 33L,
+    val lowIsoShakyMs: Long = 16L,
+    val lowIsoMotionMs: Long = 16L,
     /** Leica-style micro-contrast pop for standard Photo shots (MicroPop; 0 = off, 1 = tuned look). */
     val pop: Float = 1.0f,
     /**

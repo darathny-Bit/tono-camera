@@ -38,9 +38,9 @@ data class LensStyle(
     val maxAperture: Double get() = apertures.first()
 
     /**
-     * The aperture the blur is actually drawn at. Darath wants calm, natural bokeh, the kind a
-     * real lens gives at f/2.8 to f/4, never the wall of blur of f/1.2. So the widest setting
-     * draws the blur of f/2.8, the smallest stays what it says, and the rest spread between.
+     * The aperture the blur is actually drawn at. Darath wants calm, natural bokeh, never the
+     * wall of blur of f/1.2, and (2026-12-07) more subtle still than f/2.8. So the widest setting
+     * draws the blur of f/4, the smallest stays what it says, and the rest spread between.
      * Corner darkening and glow still follow the setting itself.
      */
     fun blurAperture(setting: Double): Double {
@@ -70,7 +70,7 @@ data class LensStyle(
         const val FRAME_LONG_MM = 36.0
 
         /** The strongest blur any style draws is that of a real lens at this aperture. */
-        const val WIDEST_BLUR_APERTURE = 2.8
+        const val WIDEST_BLUR_APERTURE = 4.0
 
         /**
          * Wide, fast and modern: a 28 mm f/1.4 aspherical. Crisp and contrasty from wide open,
@@ -113,4 +113,9 @@ data class LensShot(
     val focusY: Float? = null,
     /** The camera's focus distance in dioptres (1 / metres), if it reported one. */
     val focusDiopters: Float? = null,
+    /**
+     * Faces seen in the viewfinder, each [left, top, right, bottom] as 0..1 of the upright photo.
+     * They are always kept sharp (with hair and a soft edge), whatever the depth model thinks.
+     */
+    val faces: List<FloatArray> = emptyList(),
 )
