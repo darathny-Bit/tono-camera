@@ -230,7 +230,8 @@ object NightMerge {
         }
         px = null // free the frame buffer before the finishing passes
         val framesUsed = tileWeight.average().toFloat()
-        finishYcc(yP, cb, cr, w, h, framesUsed, hdr, rich, onProgress, 0f,
+        // Every shot gets the micro-contrast pop (Darath, 2026-12-07), the JPEG fallback included.
+        finishYcc(yP, cb, cr, w, h, framesUsed, hdr, rich, onProgress, Tuning.night.pop,
             if (rich) Tuning.night.fusionRich else Tuning.night.fusionNight, !rich)
     }
 

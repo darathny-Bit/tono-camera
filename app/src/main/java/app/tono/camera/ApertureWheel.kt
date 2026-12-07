@@ -24,7 +24,7 @@ class ApertureWheel @JvmOverloads constructor(
     /** Called when the ring settles on (or is dragged past) a new stop. */
     var onChange: ((Double) -> Unit)? = null
 
-    /** Dimmed look when no lens style is on; turning the ring still works and turns one on. */
+    /** Dimmed look when the ring draws no blur (no lens style and set to Off). */
     var dimmed = false
         set(value) { field = value; invalidate() }
 
@@ -81,7 +81,7 @@ class ApertureWheel @JvmOverloads constructor(
             label.isFakeBoldText = near > 0.5f
             label.color = if (near > 0.5f && !dimmed) context.getColor(R.color.accent) else 0xFFFFFFFF.toInt()
             label.alpha = (fade(x, cx) * 255 * alphaBase).toInt().coerceIn(0, 255)
-            canvas.drawText("f/" + LensStyle.formatAperture(v), x, cy + label.textSize / 2.6f, label)
+            canvas.drawText(if (v <= 0.0) "Off" else "f/" + LensStyle.formatAperture(v), x, cy + label.textSize / 2.6f, label)
         }
         // Marker: a small notch at the top centre.
         markerPath.reset()

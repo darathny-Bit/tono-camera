@@ -23,6 +23,7 @@ import java.nio.channels.FileChannel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.pow
 
 /** Applies a look to a full-resolution JPEG and saves it to the gallery. */
 object PhotoDeveloper {
@@ -58,6 +59,8 @@ object PhotoDeveloper {
         look: ColourLook,
         lens: LensShot? = null,
         flash: Boolean = false,
+        /** Noise left in the frame (0..255 units) for the micro-contrast pop; null = no pop. */
+        popSigma: Float? = null,
     ): Pair<Uri, Bitmap> = developLock.withLock { withContext(Dispatchers.Default) {
         val opts = BitmapFactory.Options().apply {
             inMutable = true
@@ -87,6 +90,7 @@ object PhotoDeveloper {
 
         // Flash: black point and S-curve first, so the look starts from a contrasty frame.
         if (flash) applyFlashTone(bitmap)
+        if (popSigma != null && look !is FilmLook) applyPop(bitmap, popSigma)
         // Optics first, then the colour look: the lens draws the picture, the look develops it.
         if (lens != null) applyLens(context, bitmap, lens)
         if (!look.identity) applyCube(bitmap, cubeForPhoto(look, bitmap), LUT_SIZE)
@@ -102,6 +106,40 @@ object PhotoDeveloper {
         }
         uri to thumb
     } }
+
+    /**
+     * The Leica-style micro-contrast pop ([MicroPop]) on a whole bitmap, a strip of rows at a time
+     * so 50 MP pictures fit in memory. Brightness changes; colour follows a little, as in Night.
+     */
+    private suspend fun applyPop(bitmap: Bitmap, sigma: Float) {
+        val strength = Tuning.night.pop
+        if (strength <= 0f) return
+        val w = bitmap.width; val h = bitmap.height
+        val chroma = MicroPop.Params().chroma
+        var px = IntArray(0)
+        MicroPop.applyLarge(w, h, strength, sigma, MicroPop.cpuGuided,
+            read = { y0, rows, dst ->
+                if (px.size != rows * w) px = IntArray(rows * w)
+                bitmap.getPixels(px, 0, w, 0, y0, w, rows)
+                for (i in 0 until rows * w) {
+                    val c = px[i]
+                    dst[i] = 0.299f * ((c shr 16) and 255) + 0.587f * ((c shr 8) and 255) + 0.114f * (c and 255)
+                }
+            },
+            write = { y0, rows, before, after ->
+                if (px.size != rows * w) px = IntArray(rows * w)
+                bitmap.getPixels(px, 0, w, 0, y0, w, rows)
+                for (i in 0 until rows * w) {
+                    val l = before[i]; val l2 = after[i]
+                    if (l < 0.5f || l2 == l) continue
+                    val f = (l2 / l).toDouble().pow(chroma.toDouble()).toFloat()
+                    val c = px[i]
+                    fun ch(v: Int) = (l2 + (v - l) * f + 0.5f).toInt().coerceIn(0, 255)
+                    px[i] = (c and (0xFF shl 24)) or (ch((c shr 16) and 255) shl 16) or (ch((c shr 8) and 255) shl 8) or ch(c and 255)
+                }
+                bitmap.setPixels(px, 0, w, 0, y0, w, rows)
+            })
+    }
 
     /** [FlashTone] on a whole bitmap: curve from a small copy, then applied a strip at a time. */
     private fun applyFlashTone(bitmap: Bitmap) {
@@ -132,8 +170,11 @@ object PhotoDeveloper {
         mirror: Boolean,
         look: ColourLook,
         lens: LensShot? = null,
+        /** Pop here (pictures that skipped NightMerge's finish, e.g. 25/50 MP): the noise left, 0..255 units. */
+        popSigma: Float? = null,
     ): Pair<Uri, Bitmap> = developLock.withLock { withContext(Dispatchers.Default) {
         var bitmap = stacked
+        if (popSigma != null && look !is FilmLook) applyPop(bitmap, popSigma)
         val exifRotation = try {
             ExifInterface(ByteArrayInputStream(exifJpeg)).rotationDegrees
         } catch (_: Exception) { 0 }
@@ -386,7 +427,12 @@ object PhotoDeveloper {
                 val dst = ExifInterface(pfd.fileDescriptor)
                 for (tag in EXIF_TAGS) src.getAttribute(tag)?.let { dst.setAttribute(tag, it) }
                 dst.setAttribute(ExifInterface.TAG_SOFTWARE, "Tono")
-                if (lens != null) {
+                if (lens != null && lens.style.isPlain) {
+                    dst.setAttribute(
+                        ExifInterface.TAG_IMAGE_DESCRIPTION,
+                        "Tono depth blur at f/${LensStyle.formatAperture(lens.aperture)} (simulated)",
+                    )
+                } else if (lens != null) {
                     // The framing is a real crop to this focal length; the aperture is simulated.
                     dst.setAttribute(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, lens.style.focalMm.toInt().toString())
                     dst.setAttribute(
