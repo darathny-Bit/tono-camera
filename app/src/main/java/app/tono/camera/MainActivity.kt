@@ -1804,6 +1804,9 @@ class MainActivity : AppCompatActivity() {
             val open = panel.visibility != View.VISIBLE
             panel.visibility = if (open) View.VISIBLE else View.GONE
             more.animate().rotation(if (open) 180f else 0f).setDuration(180).start()
+            // The lens-style menu sits just under the top bar: move it below the drop-down while it's open.
+            lensBar.animate().translationY(if (open) dp(56).toFloat() else 0f).setDuration(180).start()
+            if (open) lookPicker.visibility = View.GONE
         }
     }
 
