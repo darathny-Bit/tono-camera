@@ -304,4 +304,40 @@ class LensBenchmarkTest {
             assertTrue("${style.label}: lens step took $best ms", best <= LensSpec.MAX_RENDER_MS)
         }
     }
+
+    /** 25 and 50 MP photos: the blur is planned at the working size, so only the final blend grows. */
+    @Test fun lensStepIsFastEnoughOnFiftyMegapixels() {
+        val w = 8160; val h = 6120
+        val px = IntArray(w * h) { i -> val x = i % w; val y = i / w; rgb((x * 7 + y * 3) and 0xFF, (x * 5) and 0xFF, (y * 11) and 0xFF) }
+        val depth = FloatArray(400 * 300) { i -> if (i % 400 < 60) 1f else 0.2f }
+        val style = LensStyle.NOCTURNE_50
+        val t = System.nanoTime()
+        LensRenderer.render(px, w, h, LensRenderer.DepthMap(depth, 400, 300), LensShot(style, style.maxAperture, 0.05f, 0.5f, 1f))
+        val ms = (System.nanoTime() - t) / 1_000_000
+        record("Lens step on a 50 MP photo, worst case, this machine (limit %d ms)".format(LensSpec.MAX_RENDER_MS_50MP), style, "$ms ms")
+        assertTrue("lens step on 50 MP took $ms ms", ms <= LensSpec.MAX_RENDER_MS_50MP)
+    }
+
+    /** Big photos are stored sideways and turned by a tag: depth and the focus point must follow. */
+    @Test fun sidewaysPhotoGetsTheSameBlurAsAnUprightOne() {
+        val uw = 600; val uh = 800
+        // Upright picture: near subject in the lower left, far background elsewhere, fine texture everywhere.
+        val up = IntArray(uw * uh) { i -> val x = i % uw; val y = i / uw; val v = if ((x / 3 + y / 3) % 2 == 0) 200 else 60; rgb(v, v, v) }
+        val upDepth = FloatArray(60 * 80) { i -> val x = i % 60; val y = i / 60; if (x < 20 && y > 50) 1f else 0.2f }
+        val shot = LensShot(LensStyle.NOCTURNE_50, 1.2, 0.15f, 0.85f, 1f)
+        val want = up.copyOf()
+        LensRenderer.render(want, uw, uh, LensRenderer.DepthMap(upDepth, 60, 80), shot)
+        for (turn in intArrayOf(90, 180, 270)) {
+            val sw = if (turn == 180) uw else uh; val sh = if (turn == 180) uh else uw
+            // Where an upright pixel sits in the stored picture.
+            fun stored(x: Int, y: Int) = when (turn) { 90 -> (sh - 1 - x) * sw + y; 180 -> (sh - 1 - y) * sw + (sw - 1 - x); else -> x * sw + (sw - 1 - y) }
+            val st = IntArray(sw * sh)
+            for (y in 0 until uh) for (x in 0 until uw) st[stored(x, y)] = up[y * uw + x]
+            LensRenderer.render(st, sw, sh, LensRenderer.toStored(LensRenderer.DepthMap(upDepth, 60, 80), turn), LensRenderer.toStored(shot, turn))
+            var diff = 0L
+            for (y in 0 until uh) for (x in 0 until uw) diff += kotlin.math.abs((st[stored(x, y)] and 0xFF) - (want[y * uw + x] and 0xFF))
+            val mean = diff.toDouble() / (uw * uh)
+            assertTrue("turn $turn: mean difference $mean", mean < 3.0)
+        }
+    }
 }
