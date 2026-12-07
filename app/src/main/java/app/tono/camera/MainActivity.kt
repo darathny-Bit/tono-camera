@@ -70,6 +70,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.SingleColorLut
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -612,7 +614,8 @@ class MainActivity : AppCompatActivity() {
         } ?: CameraSelector.Builder().requireLensFacing(lensFacing).build()
         // Night and Rich stack RAW frames when the lens offers RAW; then the phone's own night mode is not used.
         // Standard shots (12 MP) and super-res (25/50 MP) both start from RAW frames.
-        val photoStackWanted = mode == Mode.PHOTO && activeLens() == null && look !is FilmLook &&
+        // Lens styles too (Darath: "We should always raw stack"); RAW ignores the zoom, so the merge crops to the framing.
+        val photoStackWanted = mode == Mode.PHOTO && look !is FilmLook &&
             (resLevel() == 0 || Tuning.superRes.useRaw) &&
             !(resLevel() == 2 && maxRes != null)
         val stackRaw = rawStackEnabled && (mode == Mode.NIGHT || (mode == Mode.PHOTO && (richActive() || photoStackWanted))) &&
@@ -1437,11 +1440,41 @@ class MainActivity : AppCompatActivity() {
                 if (cropShot) { restoreZoom = zs!!.zoomRatio; cam0()?.cameraControl?.setZoomRatio(ratio1x); delay(250) }
                 // Short frames, so handshake doesn't smear them: about 1/(2 x focal length) seconds.
                 val focalEq = mainEquivalentFocal() * crop.coerceAtLeast(1f)
-                planShortExposure((1000.0 / (2.0 * focalEq)).coerceIn(4.0, 20.0).toFloat())?.let {
+                // People in view: 1/125 s at most, so they stay sharp.
+                val peopleSeen = android.os.SystemClock.elapsedRealtime() - facesAt < 1500 && faces.isNotEmpty()
+                val frameMs = (1000.0 / (2.0 * focalEq)).coerceIn(4.0, 20.0).let { if (peopleSeen) minOf(it, Tuning.night.lowIsoPeopleMs.toDouble()) else it }
+                planShortExposure(frameMs.toFloat())?.let {
                     Log.i(TAG, "High-res exposure: $it"); delay(150)
                 }
                 val began = android.os.SystemClock.elapsedRealtime()
-                for (i in 0 until count) {
+                if (Tuning.night.burst) {
+                    // Every frame requested at once: the camera takes them back to back while earlier
+                    // ones are still being saved, so the burst is short and people barely move. The
+                    // hand's natural tremor still shifts each frame by a fraction of a pixel, which is
+                    // all super-resolution needs.
+                    var done = 0
+                    val tick = {
+                        done++
+                        shutter.progress = 0.5f * done / count
+                        superFrameMs = (android.os.SystemClock.elapsedRealtime() - began) / done
+                        nightGuide.progress = done.toFloat() / count
+                        nightGuide.secondsLeft = (((count - done) * superFrameMs + 999) / 1000).toInt().coerceAtLeast(1)
+                    }
+                    if (useRaw) {
+                        val files = (0 until count).map { k -> java.io.File(dir, "$k.dng") to java.io.File(dir, "$k.jpg") }
+                        kotlinx.coroutines.coroutineScope {
+                            files.map { (dng, jpg) -> async { captureRawPair(ic, dng, jpg); tick() } }.awaitAll()
+                        }
+                        for ((dng, jpg) in files) { frames.add(jpg.readBytes()); jpg.delete(); dngs += dng }
+                    } else {
+                        val shots = kotlinx.coroutines.coroutineScope {
+                            (0 until count).map { async { captureJpeg(ic).also { tick() } } }.awaitAll()
+                        }
+                        rotation = shots.first().second
+                        shots.forEach { frames.add(it.first) }
+                    }
+                    Log.i(TAG, "High-res burst of $count frames in ${android.os.SystemClock.elapsedRealtime() - began} ms")
+                } else for (i in 0 until count) {
                     if (useRaw) {
                         val dng = java.io.File(dir, "${frames.size}.dng")
                         val jpg = java.io.File(dir, "${frames.size}.jpg")
@@ -1482,6 +1515,7 @@ class MainActivity : AppCompatActivity() {
                         val dev = RawStackDeveloper.develop(mosaic, softHighlights = false, chroma = !big)
                         progress(0.9f)
                         SuperRes.sharpen(dev, Tuning.superRes.rawSharpenAmount)
+                        if (lensShot == null) ToneCurve.applyBitmap(dev, Tuning.night.sCurve)
                         merged = dev
                         stackStatus = "RAW super-res ${dev.width}x${dev.height} from ${dngs.size} frames"
                     } catch (t: Throwable) {
@@ -1542,6 +1576,16 @@ class MainActivity : AppCompatActivity() {
         val exposure = cam?.cameraInfo?.exposureState
         val priorIndex = exposure?.exposureCompensationIndex ?: 0
         val hdr = !quick && nightHdr()
+        // Lens style (plain Photo only): blur and character on top of the merged frame.
+        val lensShot = if (photo && !rich) currentLensShot() else null
+        lensDepthWarning(lensShot)
+        // RAW frames always cover the whole sensor, whatever the zoom: crop the merge to the viewfinder's framing.
+        val zs = cam?.cameraInfo?.zoomState?.value
+        val rawCrop = when {
+            zs == null -> 1f
+            lens == Lens.MAIN -> zs.zoomRatio / (1f / zoomBase()).coerceAtLeast(zs.minZoomRatio)
+            else -> zs.zoomRatio.coerceAtLeast(1f) // the ultrawide/tele camera's own full field is 1x
+        }
         blink()
         if (photo) {
             // No message: a normal shot, just slightly longer.
@@ -1586,6 +1630,28 @@ class MainActivity : AppCompatActivity() {
                 // When even the longest steady exposure needs some gain, merge more frames so it stays clean.
                 val extra = manualNight?.let { (_, iso) -> lowIsoBase?.let { base -> when { iso > 8 * base -> 3; iso > 4 * base -> 2; iso > 2 * base -> 1; else -> 0 } } } ?: 0
                 val maxFrames = when { photo && !rich -> Tuning.night.photoFrames + extra; rich -> NightMerge.RICH_FRAMES + extra; else -> NightMerge.MAX_FRAMES }
+                if (quick && useRaw && Tuning.night.burst) {
+                    // Photo and Rich: ask for every frame at once. The camera queues them and takes
+                    // them back to back while earlier ones are still being written, so the whole
+                    // burst spans a fraction of a second and people don't move between frames.
+                    val files = (0 until maxFrames).map { k -> java.io.File(dir, "$k.dng") to java.io.File(dir, "$k.jpg") }
+                    var done = 0
+                    kotlinx.coroutines.coroutineScope {
+                        files.map { (dng, jpg) ->
+                            async {
+                                captureRawPair(ic, dng, jpg)
+                                done++
+                                shutter.progress = done.toFloat() / maxFrames
+                            }
+                        }.awaitAll()
+                    }
+                    for ((dng, jpg) in files) {
+                        frames += jpg.readBytes()
+                        jpg.delete()
+                        dngs += dng
+                    }
+                    Log.i(TAG, "Burst of $maxFrames RAW frames in ${android.os.SystemClock.elapsedRealtime() - start} ms")
+                }
                 while (frames.size < maxFrames) {
                     val elapsed = android.os.SystemClock.elapsedRealtime() - start
                     if (!quick && elapsed >= NightMerge.HOLD_MS && frames.size >= NightMerge.MIN_FRAMES) break
@@ -1627,13 +1693,18 @@ class MainActivity : AppCompatActivity() {
                     try {
                         val (merged, eff) = RawMerge.merge(dngs) { p -> progress(0.55f * p) }
                         dngs.forEach { it.delete() }
-                        val developed = RawStackDeveloper.develop(merged, softHighlights = !quick)
+                        var developed = RawStackDeveloper.develop(merged, softHighlights = !quick)
                         rotation = RawStackDeveloper.turnOf(merged)
+                        if (rawCrop > 1.05f) developed = cropToZoom(developed, rawCrop)
                         progress(0.7f)
                         val micro = if (quick) Tuning.night.pop else 0f
                         val fusion = when { rich -> Tuning.night.fusionRich; photo -> Tuning.night.fusionPhoto; else -> Tuning.night.fusionNight }
-                        stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro, fusion, neural = !quick) { p -> progress(0.7f + 0.3f * p) }
-                        stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)"
+                        // S-curve on plain shots; a lens style brings its own rendering.
+                        val curve = if (photo && !rich && lensShot == null) Tuning.night.sCurve else 0f
+                        stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro, fusion, neural = !quick, sCurve = curve) { p -> progress(0.7f + 0.3f * p) }
+                        stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)" +
+                            (if (rawCrop > 1.05f) ", cropped ${"%.2f".format(rawCrop)}x to the zoom" else "") +
+                            (if (lensShot != null) ", ${lensShot.style.label}" else "")
                     } catch (t: Throwable) {
                         Log.e(TAG, "RAW merge failed, merging the JPEGs instead", t)
                         stackStatus = "RAW merge failed (${t.javaClass.simpleName}: ${t.message}); used JPEGs"
@@ -1650,7 +1721,7 @@ class MainActivity : AppCompatActivity() {
                     stackLock.unlock()
                 }
                 val (uri, thumb) = PhotoDeveloper.developStackedAndSave(
-                    applicationContext, stacked!!, frames[0], rotation, mirror, chosenLook
+                    applicationContext, stacked!!, frames[0], rotation, mirror, chosenLook, lensShot
                 )
                 CaptureTimings.saved(shot, uri)
                 lastUri = uri
@@ -1668,6 +1739,20 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this@MainActivity, if (rich) "Rich photo failed" else if (photo) "Photo failed" else "Night photo failed", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    /**
+     * Centre crop of a full-field RAW develop to the zoom the viewfinder showed, scaled back to the
+     * frame's size so a 12 MP photo stays 12 MP (the phone's own JPEG zoom does the same).
+     */
+    private fun cropToZoom(full: android.graphics.Bitmap, crop: Float): android.graphics.Bitmap {
+        val cw = (full.width / crop).roundToInt().coerceIn(16, full.width)
+        val ch = (full.height / crop).roundToInt().coerceIn(16, full.height)
+        val cut = android.graphics.Bitmap.createBitmap(full, (full.width - cw) / 2, (full.height - ch) / 2, cw, ch)
+        val out = android.graphics.Bitmap.createScaledBitmap(cut, full.width, full.height, true)
+        if (cut !== full && cut !== out) cut.recycle()
+        if (out !== full) full.recycle()
+        return out
     }
 
     private fun showNightGuide() {
@@ -2085,7 +2170,13 @@ class MainActivity : AppCompatActivity() {
             else -> Tuning.night.lowIsoShakyMs
         }
         val moving = sceneMotion >= Tuning.night.motionThreshold
-        val capMs = if (moving) minOf(steadyMs, Tuning.night.lowIsoMotionMs) else steadyMs
+        // People in view: they move even when they try not to, so freeze them.
+        val people = android.os.SystemClock.elapsedRealtime() - facesAt < 1500 && faces.isNotEmpty()
+        val capMs = when {
+            people -> minOf(steadyMs, Tuning.night.lowIsoPeopleMs)
+            moving -> minOf(steadyMs, Tuning.night.lowIsoMotionMs)
+            else -> steadyMs
+        }
         val cap = minOf((capMs * 1_000_000).toLong(), expR.upper)
         val t = (total / isoR.lower).toLong().coerceIn(expR.lower, maxOf(expR.lower, cap))
         val newIso = (total / t).roundToInt().coerceIn(isoR.lower, isoR.upper)
@@ -2093,7 +2184,7 @@ class MainActivity : AppCompatActivity() {
         if (newIso >= iso * 9 / 10 && brightness == 1.0) return null
         manualNight = t to newIso
         useNeutralTonemap()
-        return "low ISO: ${e / 1_000_000.0}ms ISO$iso -> ${t / 1_000_000.0}ms ISO$newIso (shake ${"%.3f".format(shake)}${if (moving) ", moving" else ""})"
+        return "low ISO: ${e / 1_000_000.0}ms ISO$iso -> ${t / 1_000_000.0}ms ISO$newIso (shake ${"%.3f".format(shake)}${if (people) ", people" else if (moving) ", moving" else ""})"
     }
 
     /** Caps each frame's exposure at [targetMs], raising ISO (at most 2x the preview's: Darath wants low ISO) to keep the brightness. */
@@ -2225,7 +2316,7 @@ class MainActivity : AppCompatActivity() {
     private fun richOn() = prefs.getBoolean("rich", false)
     /** Every standard Photo shot is a short RAW merge (at the standard size; 25/50 MP use SuperRes). */
     private fun photoStackActive() = mode == Mode.PHOTO && rawStackBound && resLevel() == 0 &&
-        activeLens() == null && look !is FilmLook && flashMode != ImageCapture.FLASH_MODE_ON
+        look !is FilmLook && flashMode != ImageCapture.FLASH_MODE_ON
     private val stackLock = kotlinx.coroutines.sync.Mutex()
 
     /** Photos captured but not yet saved; the badge on the thumbnail spins while there are any. */
