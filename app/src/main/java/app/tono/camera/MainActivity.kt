@@ -1797,15 +1797,30 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- updates
 
+    /**
+     * The strip under the top bar holds up to three things: the quick drop-down, the lens-style menu
+     * and a picker (look or white balance). Stack whatever is showing, top to bottom, so nothing overlaps.
+     */
+    private fun stackTopStrip() {
+        if (!::lensBar.isInitialized || !::wbPicker.isInitialized || !::lookPicker.isInitialized) return
+        val panel = findViewById<View>(R.id.quickPanel) ?: return
+        val y = if (panel.visibility == View.VISIBLE) panel.height.toFloat() else 0f
+        if (lensBar.translationY != y) lensBar.translationY = y
+        // lensBar has a 10 dp top margin; the pickers have 56 dp.
+        val belowLens = if (lensBar.visibility == View.VISIBLE) y + dp(10) + lensBar.height + dp(8) else y + dp(10)
+        val shift = belowLens - dp(56)
+        if (lookPicker.translationY != shift) lookPicker.translationY = shift
+        if (wbPicker.translationY != shift) wbPicker.translationY = shift
+    }
+
     private fun setupQuickPanel() {
+        findViewById<View>(android.R.id.content).viewTreeObserver.addOnGlobalLayoutListener { stackTopStrip() }
         val panel = findViewById<View>(R.id.quickPanel)
         val more = findViewById<View>(R.id.btnMore)
         more.setOnClickListener {
             val open = panel.visibility != View.VISIBLE
             panel.visibility = if (open) View.VISIBLE else View.GONE
             more.animate().rotation(if (open) 180f else 0f).setDuration(180).start()
-            // The lens-style menu sits just under the top bar: move it below the drop-down while it's open.
-            lensBar.animate().translationY(if (open) dp(56).toFloat() else 0f).setDuration(180).start()
             if (open) lookPicker.visibility = View.GONE
         }
     }
