@@ -1439,11 +1439,41 @@ class MainActivity : AppCompatActivity() {
                 if (cropShot) { restoreZoom = zs!!.zoomRatio; cam0()?.cameraControl?.setZoomRatio(ratio1x); delay(250) }
                 // Short frames, so handshake doesn't smear them: about 1/(2 x focal length) seconds.
                 val focalEq = mainEquivalentFocal() * crop.coerceAtLeast(1f)
-                planShortExposure((1000.0 / (2.0 * focalEq)).coerceIn(4.0, 20.0).toFloat())?.let {
+                // People in view: 1/125 s at most, so they stay sharp.
+                val peopleSeen = android.os.SystemClock.elapsedRealtime() - facesAt < 1500 && faces.isNotEmpty()
+                val frameMs = (1000.0 / (2.0 * focalEq)).coerceIn(4.0, 20.0).let { if (peopleSeen) minOf(it, Tuning.night.lowIsoPeopleMs.toDouble()) else it }
+                planShortExposure(frameMs.toFloat())?.let {
                     Log.i(TAG, "High-res exposure: $it"); delay(150)
                 }
                 val began = android.os.SystemClock.elapsedRealtime()
-                for (i in 0 until count) {
+                if (Tuning.night.burst) {
+                    // Every frame requested at once: the camera takes them back to back while earlier
+                    // ones are still being saved, so the burst is short and people barely move. The
+                    // hand's natural tremor still shifts each frame by a fraction of a pixel, which is
+                    // all super-resolution needs.
+                    var done = 0
+                    val tick = {
+                        done++
+                        shutter.progress = 0.5f * done / count
+                        superFrameMs = (android.os.SystemClock.elapsedRealtime() - began) / done
+                        nightGuide.progress = done.toFloat() / count
+                        nightGuide.secondsLeft = (((count - done) * superFrameMs + 999) / 1000).toInt().coerceAtLeast(1)
+                    }
+                    if (useRaw) {
+                        val files = (0 until count).map { k -> java.io.File(dir, "$k.dng") to java.io.File(dir, "$k.jpg") }
+                        kotlinx.coroutines.coroutineScope {
+                            files.map { (dng, jpg) -> async { captureRawPair(ic, dng, jpg); tick() } }.awaitAll()
+                        }
+                        for ((dng, jpg) in files) { frames.add(jpg.readBytes()); jpg.delete(); dngs += dng }
+                    } else {
+                        val shots = kotlinx.coroutines.coroutineScope {
+                            (0 until count).map { async { captureJpeg(ic).also { tick() } } }.awaitAll()
+                        }
+                        rotation = shots.first().second
+                        shots.forEach { frames.add(it.first) }
+                    }
+                    Log.i(TAG, "High-res burst of $count frames in ${android.os.SystemClock.elapsedRealtime() - began} ms")
+                } else for (i in 0 until count) {
                     if (useRaw) {
                         val dng = java.io.File(dir, "${frames.size}.dng")
                         val jpg = java.io.File(dir, "${frames.size}.jpg")
