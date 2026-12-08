@@ -1666,6 +1666,7 @@ class MainActivity : AppCompatActivity() {
                         progress(0.9f)
                         SuperRes.sharpen(dev, Tuning.superRes.rawSharpenAmount)
                         ToneCurve.applyBitmap(dev, photoToneLut(), Tuning.night.rawChroma)
+                        ColourDepth.applyBitmap(dev)
                         merged = dev
                         stackStatus = "RAW super-res ${dev.width}x${dev.height} from ${dngs.size} frames"
                     } catch (t: Throwable) {
@@ -1862,7 +1863,7 @@ class MainActivity : AppCompatActivity() {
                         val fusion = when { rich -> Tuning.night.fusionRich; photo -> Tuning.night.fusionPhoto * (1f - toneCurve.shadowDepth()); else -> Tuning.night.fusionNight }
                         // S-curve on plain shots; a lens style brings its own rendering.
                         val curve = if (photo && !rich) photoToneLut() else null
-                        stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro, fusion, neural = !quick, toneLut = curve) { p -> progress(0.7f + 0.3f * p) }
+                        stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro, fusion, neural = !quick, toneLut = curve, rawChroma = Tuning.night.rawChroma) { p -> progress(0.7f + 0.3f * p) }
                         if (stacked.width != fullW) stacked = enlarge(stacked, fullW, fullH)
                         stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)" +
                             (if (rawCrop > 1.05f) ", cropped ${"%.2f".format(rawCrop)}x to the zoom" else "") +

@@ -313,7 +313,7 @@ object RawStackDeveloper {
             dynamicRange = if (softHighlights) FilmRecipe.DynamicRange.DR400 else FilmRecipe.DynamicRange.DR200,
         )
         // Without colour clean-up (50 MP), Malvar gives fewer false colours than the edge-directed demosaic.
-        val dev = RawDeveloper(raw, recipe, 1.0, null, chroma, directional = chroma && Tuning.directionalDemosaic)
+        val dev = RawDeveloper(raw, recipe, 1.0, null, chroma, directional = chroma && Tuning.directionalDemosaic, blackPoint = true)
         dev.prepare()
         val bmp = android.graphics.Bitmap.createBitmap(dev.outWidth, dev.outHeight, android.graphics.Bitmap.Config.ARGB_8888)
         coroutineScope {
@@ -330,7 +330,7 @@ object RawStackDeveloper {
                 }
             }.awaitAll()
         }
-        Log.i("TonoRawMerge", "developed ${dev.outWidth}x${dev.outHeight} at ${dev.neutralKelvin.toInt()} K, exposure ${"%.2f".format(dev.exposure)}")
+        Log.i("TonoRawMerge", "developed ${dev.outWidth}x${dev.outHeight} at ${dev.neutralKelvin.toInt()} K, exposure ${"%.2f".format(dev.exposure)}, black ${"%.4f".format(dev.black)}")
         bmp
     }
 
