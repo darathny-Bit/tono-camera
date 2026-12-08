@@ -2425,7 +2425,7 @@ class MainActivity : AppCompatActivity() {
             text = t; textSize = 14f; setTextColor(0xFFFFFFFF.toInt())
             setPadding(dp(16), dp(10), dp(16), dp(10))
             minHeight = dp(44); gravity = Gravity.CENTER
-            background = ContextCompat.getDrawable(context, R.drawable.bg_chip)
+            background = ContextCompat.getDrawable(context, R.drawable.bg_button_light)
             setOnClickListener { click() }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { marginEnd = dp(8) }
@@ -2442,7 +2442,11 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             addView(button("Default") { editor.curve = ToneCurve.Curve.DEFAULT; setToneCurve(ToneCurve.Curve.DEFAULT, true) })
             addView(button("Straight") { editor.curve = ToneCurve.Curve.STRAIGHT; setToneCurve(ToneCurve.Curve.STRAIGHT, true) })
-            addView(button("Done") { closeCurveEditor() })
+            addView(button("Done") { closeCurveEditor() }.apply {
+                // The main action stands out (the dark chips were hard to see on the dark card).
+                background = ContextCompat.getDrawable(context, R.drawable.bg_chip_selected)
+                setTextColor(0xFF000000.toInt())
+            })
         }
         // As big as the room between the top bar and the mode strip allows (Darath: easier to control by touch).
         val stripTop = findViewById<View>(R.id.modeStrip).top.takeIf { it > 0 } ?: (root.height * 3 / 4)
