@@ -7,6 +7,7 @@ package app.tono.camera
 object Tuning {
     @Volatile var night = NightParams()
     @Volatile var superRes = SuperResParams()
+    @Volatile var flashFusion = FlashFusionParams()
     /** RAW demosaic: our edge-directed colour-difference method (true) or Malvar-He-Cutler (false). */
     @Volatile var directionalDemosaic = true
     /** RAW develop: even out the two green pixel kinds before the demosaic (no 2-pixel grid on smooth areas). */

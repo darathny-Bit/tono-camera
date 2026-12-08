@@ -1465,6 +1465,16 @@ class MainActivity : AppCompatActivity() {
                     useNeutralTonemap()
                     delay(150)
                 }
+                val zs = camera?.cameraInfo?.zoomState?.value
+                val rawCrop = when {
+                    zs == null -> 1f
+                    lens == Lens.MAIN -> zs.zoomRatio / (1f / zoomBase()).coerceAtLeast(zs.minZoomRatio)
+                    else -> zs.zoomRatio.coerceAtLeast(1f)
+                }
+                if (ic.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG && Tuning.flashFusion.ambientFrames > 0) {
+                    takeFusedFlash(ic, shot, chosenLook, mirror, lensShot, rawCrop)
+                    return@launch
+                }
                 val (bytes, rot) = if (ic.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG) {
                     val dir = java.io.File(cacheDir, "flash").apply { mkdirs() }
                     val dng = java.io.File(dir, "$shot.dng"); val jpg = java.io.File(dir, "$shot.jpg")
@@ -1970,6 +1980,91 @@ class MainActivity : AppCompatActivity() {
         bindCamera()
     }
     private var stuckStatus = "none"
+
+    /**
+     * Flash the way current phones do it: a few RAW frames without flash for the room's own light
+     * and colour, then one flash frame for clean detail, fused by [FlashFusion] (ambient lighting,
+     * flash detail, no flat flash look, no grain). Falls back to the flash frame alone.
+     */
+    private suspend fun takeFusedFlash(ic: ImageCapture, shot: CaptureTimings.Shot, chosenLook: ColourLook, mirror: Boolean, lensShot: LensShot?, rawCrop: Float) {
+        val dir = java.io.File(cacheDir, "flash/${shot.id}").apply { mkdirs() }
+        try {
+            val ambient = ArrayList<java.io.File>()
+            ic.flashMode = ImageCapture.FLASH_MODE_OFF
+            try {
+                for (k in 0 until Tuning.flashFusion.ambientFrames) {
+                    val dng = java.io.File(dir, "a$k.dng"); val jpg = java.io.File(dir, "a$k.jpg")
+                    withFrameTimeout { captureRawPair(ic, dng, jpg) } ?: break
+                    jpg.delete()
+                    ambient += dng
+                }
+            } finally {
+                ic.flashMode = flashMode
+            }
+            val fd = java.io.File(dir, "f.dng"); val fj = java.io.File(dir, "f.jpg")
+            withFrameTimeout { captureRawPair(ic, fd, fj) } ?: run { recoverFromStuckCapture(0); error("flash frame never arrived") }
+            val exifJpeg = fj.readBytes()
+            CaptureTimings.captured(shot)
+            busy = false
+            processing(+1)
+            stackLock.lock()
+            try {
+                val flashRaw = RawMerge.read(fd)
+                val rotation = RawStackDeveloper.turnOf(flashRaw)
+                // The flash frame is exposed by the camera's own flash metering: show it as metered.
+                var picture = RawStackDeveloper.develop(flashRaw, softHighlights = false, darkMaxStops = 0f)
+                var frames = 1f
+                var note = "flash frame alone"
+                if (ambient.isNotEmpty()) {
+                    try {
+                        val (merged, eff) = RawMerge.merge(ambient)
+                        val room = RawStackDeveloper.develop(merged, softHighlights = true, darkMaxStops = Tuning.flashFusion.ambientDarkStops)
+                        if (room.width == picture.width && room.height == picture.height) {
+                            val w = picture.width; val h = picture.height
+                            val target = picture
+                            val fused = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                val a = IntArray(w * h); val f = IntArray(w * h)
+                                room.getPixels(a, 0, w, 0, 0, w, h); room.recycle()
+                                target.getPixels(f, 0, w, 0, 0, w, h)
+                                val r = FlashFusion.fuse(a, f, w, h)
+                                target.setPixels(r.argb, 0, w, 0, 0, w, h)
+                                r
+                            }
+                            frames = eff
+                            note = "fused with ${ambient.size} no-flash frames (${"%.1f".format(eff)} effective), " +
+                                "shift ${fused.shiftX},${fused.shiftY}, room light used for ${(fused.ambientShare * 100).toInt()}%"
+                        } else {
+                            room.recycle()
+                            note = "room frames had another size; flash frame alone"
+                        }
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "Flash fusion failed, flash frame alone", t)
+                        note = "fusion failed (${t.javaClass.simpleName}); flash frame alone"
+                    }
+                }
+                val fullW = picture.width; val fullH = picture.height
+                if (rawCrop > 1.05f) picture = cropOnly(picture, rawCrop)
+                var finished = NightMerge.finishBitmap(
+                    picture, frames, hdr = false, rich = false, micro = Tuning.night.pop, fusion = 0f, neural = true,
+                    toneLut = photoToneLut(), rawChroma = Tuning.night.rawChroma,
+                )
+                if (finished.width != fullW) finished = enlarge(finished, fullW, fullH)
+                flashStatus = "RAW flash: $note (last photo)"
+                val (uri, thumb) = PhotoDeveloper.developStackedAndSave(
+                    applicationContext, finished, exifJpeg, rotation, mirror, chosenLook, lensShot,
+                )
+                lensDepthWarning(lensShot)
+                CaptureTimings.saved(shot, uri)
+                lastUri = uri
+                showThumb(thumb)
+            } finally {
+                stackLock.unlock()
+                processing(-1)
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 
     private suspend fun captureRawPair(ic: ImageCapture, dng: java.io.File, jpg: java.io.File) =
         kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
