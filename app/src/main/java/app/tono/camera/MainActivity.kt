@@ -760,7 +760,7 @@ class MainActivity : AppCompatActivity() {
         else if (activeLens() != null) zoomChips.visibility = View.GONE
         resetExposure()
         btnFlash.visibility =
-            if (mode == Mode.PHOTO && camera?.cameraInfo?.hasFlashUnit() == true) View.VISIBLE
+            if (mode == Mode.PHOTO && hasFlash()) View.VISIBLE
             else View.INVISIBLE
         lockBadge.visibility = View.GONE
     }
@@ -1439,8 +1439,10 @@ class MainActivity : AppCompatActivity() {
      * merging adds no-flash frames on top of that. Both wash the picture out.
      */
     private fun flashWillFire(): Boolean =
-        mode == Mode.PHOTO && camera?.cameraInfo?.hasFlashUnit() == true &&
+        mode == Mode.PHOTO && hasFlash() &&
             (flashMode == ImageCapture.FLASH_MODE_ON || (flashMode == ImageCapture.FLASH_MODE_AUTO && aeFlashRequired))
+
+    private fun hasFlash() = camera?.cameraInfo?.hasFlashUnit() == true || fakeFlashUnitForTests
 
     /** What the last flash shot did, for the info screen. */
     private var flashStatus = "no flash shot yet"
@@ -2886,6 +2888,8 @@ class MainActivity : AppCompatActivity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
 
     companion object {
+        /** Emulators have no flash unit: end-to-end tests set this to run the flash code path anyway. */
+        @JvmStatic @Volatile var fakeFlashUnitForTests = false
         /** Shots allowed to wait for processing at once (each holds its frames in memory). */
         private const val MAX_QUEUED = 4
         /** How long a single frame may take to arrive (plus twice its exposure) before the shot gives up on it. */
