@@ -17,7 +17,7 @@
     <string name="need_camera">Tono needs camera access to take photos.</string>
     <string name="settings">Settings</string>
     <string name="update_ready">New build %1$d available · tap to download</string>
-    <string name="updates_title">Automatic updates</string>
+    <string name="updates_title">Tono: updates and info</string>
     <string name="updates_body">Tono checks GitHub for new builds every few hours and shows a banner when one is ready. Tap the banner to download it.
 
 This version: %1$s</string>

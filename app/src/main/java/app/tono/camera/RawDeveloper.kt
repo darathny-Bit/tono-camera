@@ -36,6 +36,8 @@ class RawDeveloper(
     private val blackPoint: Boolean = false,
     /** How many stops darker than mid-grey a dark scene may be shown (0 = always mid-grey). */
     private val darkMaxStops: Float = Tuning.darkMaxStops,
+    /** The brightness slider (exposure compensation) in stops, on top of the automatic target. */
+    private val evBias: Double = 0.0,
 ) {
     private val w = raw.width
     private val h = raw.height
@@ -491,7 +493,8 @@ class RawDeveloper(
             val ev = raw.sceneEv(geo)
             sceneEv = ev
             val below = if (ev == null) 0.0 else (Tuning.darkEv - ev).coerceAtLeast(0.0)
-            ln(0.16) - ln(2.0) * (below * Tuning.darkSlope).coerceAtMost(darkMaxStops.toDouble())
+            ln(0.16) - ln(2.0) * (below * Tuning.darkSlope).coerceAtMost(darkMaxStops.toDouble()) +
+                ln(2.0) * evBias.coerceIn(-3.0, 3.0)
         }
         fun meanLog(e: Double) = samples.sumOf { ln(shoulder(it * e).coerceAtLeast(0.0) + 1e-3) } / samples.size
         var lo = ln(base) - 4; var hi = ln(base) + 6

@@ -239,14 +239,16 @@ object NightMerge {
     suspend fun finishBitmap(bmp: Bitmap, framesUsed: Float, hdr: Boolean, rich: Boolean, micro: Float = 0f, fusion: Float = 0f, neural: Boolean = false, toneLut: FloatArray? = null, rawChroma: Float = 1f, onProgress: (Float) -> Unit = {}): Bitmap = withContext(Dispatchers.Default) {
         val w = bmp.width; val h = bmp.height; val n = w * h
         val yP = FloatArray(n); val cb = FloatArray(n); val cr = FloatArray(n)
-        val row = IntArray(w)
-        for (y in 0 until h) {
-            bmp.getPixels(row, 0, w, 0, y, w, 1)
-            for (x in 0 until w) {
-                val c = row[x]; val i = y * w + x
-                val r = ((c shr 16) and 0xFF).toFloat(); val g = ((c shr 8) and 0xFF).toFloat(); val b = (c and 0xFF).toFloat()
-                val yy = 0.299f * r + 0.587f * g + 0.114f * b
-                yP[i] = yy; cb[i] = b - yy; cr[i] = r - yy
+        parallelRange(h) { y0, y1 ->
+            val row = IntArray(w)
+            for (y in y0 until y1) {
+                bmp.getPixels(row, 0, w, 0, y, w, 1)
+                for (x in 0 until w) {
+                    val c = row[x]; val i = y * w + x
+                    val r = ((c shr 16) and 0xFF).toFloat(); val g = ((c shr 8) and 0xFF).toFloat(); val b = (c and 0xFF).toFloat()
+                    val yy = 0.299f * r + 0.587f * g + 0.114f * b
+                    yP[i] = yy; cb[i] = b - yy; cr[i] = r - yy
+                }
             }
         }
         bmp.recycle()
@@ -263,6 +265,10 @@ object NightMerge {
         val tp = Tuning.night
         val n = w * h
         val s1 = FloatArray(n); val s2 = FloatArray(n)
+        // Where the time goes, for the log (speed work).
+        val laps = StringBuilder()
+        var lapAt = android.os.SystemClock.elapsedRealtime()
+        fun lap(name: String) { val now = android.os.SystemClock.elapsedRealtime(); laps.append(' ').append(name).append('=').append(now - lapAt).append("ms"); lapAt = now }
 
         // Noise left after merging, from the median absolute fine detail (robust: edges are rare).
         System.arraycopy(yP, 0, s1, 0, n)
@@ -280,30 +286,37 @@ object NightMerge {
 
         // Very dark Night shots: our own small neural denoiser first (it knows noise from texture);
         // the filters below then only tidy up, at reduced strength.
+        lap("sigma")
         val neuralRan = neural && sigma >= tp.neuralSigma && NeuralDenoise.denoiseYcc(yP, cb, cr, w, h, sigma * tp.neuralSigmaScale)
         val after = if (neuralRan) tp.neuralFilterScale else 1f
 
+        lap("neural")
         // Colour noise: wide blur of the colour difference channels (the eye barely sees colour detail).
         boxBlur(cb, w, h, tp.chromaRadius)
         boxBlur(cr, w, h, tp.chromaRadius)
 
         // Brightness noise: edge-preserving guided filter; stronger in the dark where noise shows most.
         guidedAny(yP, s1, s2, w, h, tp.lumaRadius, tp.lumaEpsK * sigma, tp.lumaEpsBias)
-        for (i in 0 until n) {
-            val dark = 1f - (yP[i] / 255f).coerceIn(0f, 1f)
-            val k = (tp.lumaBlendBase + tp.lumaBlendDark * dark) * after
-            yP[i] += (s1[i] - yP[i]) * k
+        parallelRange(n) { i0, i1 ->
+            for (i in i0 until i1) {
+                val dark = 1f - (yP[i] / 255f).coerceIn(0f, 1f)
+                val k = (tp.lumaBlendBase + tp.lumaBlendDark * dark) * after
+                yP[i] += (s1[i] - yP[i]) * k
+            }
         }
         // Phone JPEGs carry blotchy, low-frequency noise (what's left after the phone's own clean-up),
         // which a small filter can't see. A wide guided pass flattens it on smooth surfaces (walls,
         // carpet, sky) and leaves edges alone; strongest in the shadows.
         val r2 = (maxOf(w, h) / 300).coerceIn(6, 16)
         guidedAny(yP, s1, s2, w, h, r2, tp.wideEpsK * sigma, tp.wideEpsBias)
-        for (i in 0 until n) {
-            val dark = 1f - (yP[i] / 255f).coerceIn(0f, 1f)
-            yP[i] += (s1[i] - yP[i]) * (tp.wideBlendBase + tp.wideBlendDark * dark) * after
+        parallelRange(n) { i0, i1 ->
+            for (i in i0 until i1) {
+                val dark = 1f - (yP[i] / 255f).coerceIn(0f, 1f)
+                yP[i] += (s1[i] - yP[i]) * (tp.wideBlendBase + tp.wideBlendDark * dark) * after
+            }
         }
         onProgress(0.9f)
+        lap("denoise")
 
         if (fusion > 0f && !hdr) {
             // Local tone mapping by exposure fusion: skies from a darker take, shadows and faces
@@ -367,6 +380,7 @@ object NightMerge {
         // Photo shots: Darath's tone curve (before the pop, so the pop's mid-tone weighting sees
         // the final tones).
         ToneCurve.applyYcc(yP, cb, cr, toneLut)
+        lap("tone+colour")
 
         if (micro > 0f) {
             // Leica-style micro-contrast pop: three edge-aware texture bands, capped so outlines
@@ -376,33 +390,48 @@ object NightMerge {
             })
             onProgress(0.94f)
         }
+        lap("pop")
 
         // Sharpen: unsharp mask radius 2 on detail clearly above the noise only.
         System.arraycopy(yP, 0, s1, 0, n)
         boxBlur(s1, w, h, 2)
         val thr = tp.sharpenThresholdSigma * sigma
-        for (i in 0 until n) {
-            val detail = yP[i] - s1[i]
-            val a = abs(detail)
-            if (a > thr) yP[i] += tp.sharpenAmount * (if (detail > 0) a - thr else -(a - thr))
+        parallelRange(n) { i0, i1 ->
+            for (i in i0 until i1) {
+                val detail = yP[i] - s1[i]
+                val a = abs(detail)
+                if (a > thr) yP[i] += tp.sharpenAmount * (if (detail > 0) a - thr else -(a - thr))
+            }
         }
         onProgress(0.96f)
 
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val row = IntArray(w)
-        for (y in 0 until h) {
-            for (x in 0 until w) {
-                val i = y * w + x
-                val yy = yP[i]
-                val r = (yy + cr[i]).roundToInt().coerceIn(0, 255)
-                val b = (yy + cb[i]).roundToInt().coerceIn(0, 255)
-                val g = ((yy - 0.299f * r - 0.114f * b) / 0.587f).roundToInt().coerceIn(0, 255)
-                row[x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        parallelRange(h) { y0, y1 ->
+            val row = IntArray(w)
+            for (y in y0 until y1) {
+                for (x in 0 until w) {
+                    val i = y * w + x
+                    val yy = yP[i]
+                    val r = (yy + cr[i]).roundToInt().coerceIn(0, 255)
+                    val b = (yy + cb[i]).roundToInt().coerceIn(0, 255)
+                    val g = ((yy - 0.299f * r - 0.114f * b) / 0.587f).roundToInt().coerceIn(0, 255)
+                    row[x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                }
+                out.setPixels(row, 0, w, 0, y, w, 1)
             }
-            out.setPixels(row, 0, w, 0, y, w, 1)
         }
         onProgress(1f)
+        lap("sharpen+out")
+        Log.i(TAG, "finish ${w}x$h:$laps")
         return out
+    }
+
+    /** Splits 0 until [n] over the cores; [body] gets [from, to). Per-pixel loops only (no shared writes). */
+    private suspend fun parallelRange(n: Int, body: (Int, Int) -> Unit) = coroutineScope {
+        val parts = Runtime.getRuntime().availableProcessors().coerceIn(1, 8)
+        (0 until parts).map { p ->
+            async(Dispatchers.Default) { body(p.toLong().times(n).div(parts).toInt(), (p + 1).toLong().times(n).div(parts).toInt()) }
+        }.awaitAll()
     }
 
     /**
@@ -459,16 +488,27 @@ object NightMerge {
             }.awaitAll()
             (0 until parts).map { part ->
                 async(Dispatchers.Default) {
-                    val tmp = FloatArray(h)
-                    // Columns in blocks of 8 would be faster; plain columns keep it simple.
-                    for (x in part * w / parts until (part + 1) * w / parts) {
-                        var s = 0f
-                        for (y in -r..r) s += p[y.coerceIn(0, h - 1) * w + x]
+                    // Columns a block at a time, reading along rows: one column at a time jumped a
+                    // whole row per step and missed the cache on every read (several times slower).
+                    val block = 32
+                    val sums = FloatArray(block)
+                    val tmp = FloatArray(block * h)
+                    val inv = 1f / (2 * r + 1)
+                    val xEnd = (part + 1) * w / parts
+                    var bx = part * w / parts
+                    while (bx < xEnd) {
+                        val bw = minOf(block, xEnd - bx)
+                        java.util.Arrays.fill(sums, 0f)
+                        for (y in -r..r) { val o = y.coerceIn(0, h - 1) * w + bx; for (k in 0 until bw) sums[k] += p[o + k] }
                         for (y in 0 until h) {
-                            tmp[y] = s / (2 * r + 1)
-                            s += p[(y + r + 1).coerceAtMost(h - 1) * w + x] - p[(y - r).coerceAtLeast(0) * w + x]
+                            val t = y * bw
+                            for (k in 0 until bw) tmp[t + k] = sums[k] * inv
+                            val add = (y + r + 1).coerceAtMost(h - 1) * w + bx
+                            val sub = (y - r).coerceAtLeast(0) * w + bx
+                            for (k in 0 until bw) sums[k] += p[add + k] - p[sub + k]
                         }
-                        for (y in 0 until h) p[y * w + x] = tmp[y]
+                        for (y in 0 until h) System.arraycopy(tmp, y * bw, p, y * w + bx, bw)
+                        bx += bw
                     }
                 }
             }.awaitAll()

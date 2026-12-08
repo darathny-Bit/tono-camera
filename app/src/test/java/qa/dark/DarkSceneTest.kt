@@ -59,4 +59,18 @@ class DarkSceneTest {
         assertTrue(d.hotPixels >= 1)
         assertTrue(kotlin.math.abs(grey(row[30]) - grey(row[10])) <= 3)
     }
+
+    /** The brightness slider: +1 stop must make the RAW develop brighter, -1 darker (it was ignored). */
+    @Test fun brightnessSliderMovesTheDevelop() {
+        fun at(ev: Double): Int {
+            val d = RawDeveloper(raw(0.12, 0.01, 100.0, hot = false), FilmRecipe(id = "t", name = "t"), 1.0, null, false,
+                directional = false, blackPoint = false, evBias = ev)
+            d.prepare()
+            val row = IntArray(d.outWidth); d.renderRow(30, row)
+            return grey(row[10])
+        }
+        val mid = at(0.0); val up = at(1.0); val down = at(-1.0)
+        assertTrue("+1 EV $up vs $mid", up > mid + 20)
+        assertTrue("-1 EV $down vs $mid", down < mid - 20)
+    }
 }

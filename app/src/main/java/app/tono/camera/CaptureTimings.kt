@@ -43,6 +43,11 @@ object CaptureTimings {
         listener?.onSaved(shot.id, now, uri)
     }
 
+    /** One processing stage of a shot took [ms] (for finding where the time goes). */
+    fun stage(shot: Shot, name: String, ms: Long) {
+        Log.i(TAG, "stage id=${shot.id} $name=${ms}ms")
+    }
+
     fun previewFrame(timestampNs: Long) {
         listener?.onPreviewFrame(timestampNs)
     }
