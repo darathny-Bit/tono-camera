@@ -12,6 +12,18 @@ object Tuning {
     /** RAW develop: even out the two green pixel kinds before the demosaic (no 2-pixel grid on smooth areas). */
     @Volatile var greenMatch = true
 
+    /** Fix hot and stuck pixels in the raw before the demosaic. */
+    @Volatile var hotPixels = true
+
+    /**
+     * Dark scenes stay dark: below a scene brightness of [darkEv] (EV at ISO 100, a lit room), each
+     * stop darker is shown [darkSlope] of a stop darker than the usual mid-grey, at most [darkMaxStops].
+     * The Pixel shows a room at EV -1 at about 1/40 of mid-grey; this gives about 1/20.
+     */
+    @Volatile var darkEv = 6.0
+    @Volatile var darkSlope = 0.6
+    @Volatile var darkMaxStops = 4.5f
+
     /**
      * RAW black point: flare and haze (shooting toward the light) lift the darkest tones and wash a
      * picture out. The darkest [blackQuantile] of the scene is pulled [blackShare] of the way to black,

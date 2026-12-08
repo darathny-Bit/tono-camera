@@ -301,6 +301,7 @@ object RawMerge {
             illuminant1 = ref.illuminant1, illuminant2 = ref.illuminant2,
             asShotNeutral = ref.asShotNeutral, baselineExposure = ref.baselineExposure,
             orientation = ref.orientation, gainMaps = ref.gainMaps, warp = ref.warp,
+            exposureTime = ref.exposureTime, iso = ref.iso, fNumber = ref.fNumber,
         ) to effective
     }
 }
@@ -330,7 +331,7 @@ object RawStackDeveloper {
                 }
             }.awaitAll()
         }
-        Log.i("TonoRawMerge", "developed ${dev.outWidth}x${dev.outHeight} at ${dev.neutralKelvin.toInt()} K, exposure ${"%.2f".format(dev.exposure)}, black ${"%.4f".format(dev.black)}")
+        Log.i("TonoRawMerge", "developed ${dev.outWidth}x${dev.outHeight} at ${dev.neutralKelvin.toInt()} K, exposure ${"%.2f".format(dev.exposure)}, black ${"%.4f".format(dev.black)}, scene EV ${dev.sceneEv?.let { "%.1f".format(it) } ?: "?"}, hot pixels ${dev.hotPixels}")
         bmp
     }
 
@@ -524,6 +525,7 @@ object RawSuperRes {
             illuminant1 = ref.illuminant1, illuminant2 = ref.illuminant2,
             asShotNeutral = ref.asShotNeutral, baselineExposure = ref.baselineExposure,
             orientation = ref.orientation, gainMaps = ref.gainMaps, warp = ref.warp,
+            exposureTime = ref.exposureTime, iso = ref.iso, fNumber = ref.fNumber,
         )
     }
 }

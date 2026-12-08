@@ -50,6 +50,8 @@ class RawDeveloper(
     var camToSrgb = DoubleArray(9); private set
     var exposure = 1.0; private set
     var neutralKelvin = 5500.0; private set
+    /** Scene brightness (EV at ISO 100) when the DNG gave the exposure, for the log. */
+    var sceneEv: Double? = null; private set
     /** Display-linear level taken as black (0 = none). */
     var black = 0.0; private set
 
@@ -78,6 +80,7 @@ class RawDeveloper(
 
     fun prepare() {
         linearise()
+        if (Tuning.hotPixels) removeHotPixels()
         if (Tuning.greenMatch) matchGreens()
         setupColour()
         if (chromaNoiseReduction) buildChroma()
@@ -103,6 +106,39 @@ class RawDeveloper(
             }
         }
     }
+
+    /**
+     * Hot and stuck pixels: a raw value far above all four same-colour neighbours two pixels away
+     * (and above the noise) is a defect, not detail; it takes their mean. Merging frames doesn't
+     * remove them because they sit at the same place in every frame, and the demosaic would turn
+     * each into a coloured speck.
+     */
+    private fun removeHotPixels() {
+        val src = lin.copyOf()
+        var fixed = 0
+        val counts = IntArray(h)
+        parallel(h) { y ->
+            if (y < 2 || y >= h - 2) return@parallel
+            val o = y * w
+            var c = 0
+            for (x in 2 until w - 2) {
+                val v = src[o + x].toInt() and 0xFFFF
+                val a = src[o + x - 2].toInt() and 0xFFFF
+                val b = src[o + x + 2].toInt() and 0xFFFF
+                val u = src[o - 2 * w + x].toInt() and 0xFFFF
+                val d = src[o + 2 * w + x].toInt() and 0xFFFF
+                val mx = maxOf(maxOf(a, b), maxOf(u, d))
+                // Well above every neighbour: twice the brightest plus a noise margin.
+                if (v > 2 * mx + HOT_MARGIN) { lin[o + x] = ((a + b + u + d) / 4).toShort(); c++ }
+            }
+            counts[y] = c
+        }
+        fixed = counts.sum()
+        hotPixels = fixed
+    }
+
+    /** How many defects [removeHotPixels] fixed (for the log). */
+    var hotPixels = 0; private set
 
     /**
      * The two green pixels of each 2x2 block (next to red, next to blue) respond slightly
@@ -444,7 +480,17 @@ class RawDeveloper(
             }
             y += step
         }
-        val target = targetMeanLog ?: ln(0.16)
+        val target = targetMeanLog ?: run {
+            // A dark room should still look like a dark room (Darath's comparison with the Pixel,
+            // 2026-12-08: Tono lifted a near-dark room to daylight brightness, so noise, casts and
+            // hot pixels all came up with it). Below a lit room's brightness, every stop darker
+            // in the scene is shown [Tuning.darkSlope] of a stop darker, down to [Tuning.darkMaxStops].
+            val geo = exp(samples.sumOf { ln(it + 1e-5) } / samples.size.coerceAtLeast(1))
+            val ev = raw.sceneEv(geo)
+            sceneEv = ev
+            val below = if (ev == null) 0.0 else (Tuning.darkEv - ev).coerceAtLeast(0.0)
+            ln(0.16) - ln(2.0) * (below * Tuning.darkSlope).coerceAtMost(Tuning.darkMaxStops.toDouble())
+        }
         fun meanLog(e: Double) = samples.sumOf { ln(shoulder(it * e).coerceAtLeast(0.0) + 1e-3) } / samples.size
         var lo = ln(base) - 4; var hi = ln(base) + 6
         repeat(40) {
@@ -517,6 +563,8 @@ class RawDeveloper(
         private const val ENC_MAX = 8f
         private const val ENC_STEPS = 96_000
         private const val LIN = 16384f
+        /** Margin above the neighbours for a hot pixel, in [LIN] units (about 2% of white). */
+        private const val HOT_MARGIN = 320
 
         /**
          * Black level from the scene's darkest tones (display-linear luminances after exposure):
