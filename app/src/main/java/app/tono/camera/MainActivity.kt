@@ -1465,7 +1465,7 @@ class MainActivity : AppCompatActivity() {
                     useNeutralTonemap()
                     delay(150)
                 }
-                val zs = cam?.cameraInfo?.zoomState?.value
+                val zs = camera?.cameraInfo?.zoomState?.value
                 val rawCrop = when {
                     zs == null -> 1f
                     lens == Lens.MAIN -> zs.zoomRatio / (1f / zoomBase()).coerceAtLeast(zs.minZoomRatio)
@@ -1986,8 +1986,8 @@ class MainActivity : AppCompatActivity() {
      * and colour, then one flash frame for clean detail, fused by [FlashFusion] (ambient lighting,
      * flash detail, no flat flash look, no grain). Falls back to the flash frame alone.
      */
-    private suspend fun takeFusedFlash(ic: ImageCapture, shot: Long, chosenLook: ColourLook, mirror: Boolean, lensShot: LensShot?, rawCrop: Float) {
-        val dir = java.io.File(cacheDir, "flash/$shot").apply { mkdirs() }
+    private suspend fun takeFusedFlash(ic: ImageCapture, shot: CaptureTimings.Shot, chosenLook: ColourLook, mirror: Boolean, lensShot: LensShot?, rawCrop: Float) {
+        val dir = java.io.File(cacheDir, "flash/${shot.id}").apply { mkdirs() }
         try {
             val ambient = ArrayList<java.io.File>()
             ic.flashMode = ImageCapture.FLASH_MODE_OFF
