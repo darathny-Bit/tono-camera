@@ -1665,7 +1665,7 @@ class MainActivity : AppCompatActivity() {
                         val dev = RawStackDeveloper.develop(mosaic, softHighlights = false, chroma = !big)
                         progress(0.9f)
                         SuperRes.sharpen(dev, Tuning.superRes.rawSharpenAmount)
-                        ToneCurve.applyBitmap(dev, photoToneLut())
+                        ToneCurve.applyBitmap(dev, photoToneLut(), Tuning.night.rawChroma)
                         merged = dev
                         stackStatus = "RAW super-res ${dev.width}x${dev.height} from ${dngs.size} frames"
                     } catch (t: Throwable) {
@@ -1780,7 +1780,9 @@ class MainActivity : AppCompatActivity() {
                 val start = android.os.SystemClock.elapsedRealtime()
                 // When even the longest steady exposure needs some gain, merge more frames so it stays clean.
                 val extra = manualNight?.let { (_, iso) -> lowIsoBase?.let { base -> when { iso > 8 * base -> 3; iso > 4 * base -> 2; iso > 2 * base -> 1; else -> 0 } } } ?: 0
-                val maxFrames = when { photo && !rich -> Tuning.night.photoFrames + extra; rich -> NightMerge.RICH_FRAMES + extra; else -> NightMerge.MAX_FRAMES }
+                // A zoomed lens style uses only the middle of each frame, so it gets more frames to stay clean.
+                val zoomExtra = if (rawCrop > 1.3f) Tuning.night.zoomExtraFrames else 0
+                val maxFrames = when { photo && !rich -> Tuning.night.photoFrames + extra + zoomExtra; rich -> NightMerge.RICH_FRAMES + extra; else -> NightMerge.MAX_FRAMES }
                 if (quick && useRaw && Tuning.night.burst) {
                     // Photo and Rich: ask for every frame at once. The camera queues them and takes
                     // them back to back while earlier ones are still being written, so the whole
@@ -1849,7 +1851,11 @@ class MainActivity : AppCompatActivity() {
                         dngs.forEach { it.delete() }
                         var developed = RawStackDeveloper.develop(merged, softHighlights = !quick)
                         rotation = RawStackDeveloper.turnOf(merged)
-                        if (rawCrop > 1.05f) developed = cropToZoom(developed, rawCrop)
+                        // Crop now, enlarge after the finishing: denoise, pop and sharpening must see the
+                        // real pixels. Enlarged first, the noise looked smooth to them, so it was sharpened
+                        // into grain and the colour blotches grew into a pattern (Darath, 2026-12-08).
+                        val fullW = developed.width; val fullH = developed.height
+                        if (rawCrop > 1.05f) developed = cropOnly(developed, rawCrop)
                         progress(0.7f)
                         val micro = Tuning.night.pop // every shot, Night too (cored by the noise left)
                         // Fusion lifts shadows; the stronger the curve, the less of it (Darath: moody, not washed out).
@@ -1857,6 +1863,7 @@ class MainActivity : AppCompatActivity() {
                         // S-curve on plain shots; a lens style brings its own rendering.
                         val curve = if (photo && !rich) photoToneLut() else null
                         stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro, fusion, neural = !quick, toneLut = curve) { p -> progress(0.7f + 0.3f * p) }
+                        if (stacked.width != fullW) stacked = enlarge(stacked, fullW, fullH)
                         stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)" +
                             (if (rawCrop > 1.05f) ", cropped ${"%.2f".format(rawCrop)}x to the zoom" else "") +
                             (if (lensShot != null) ", ${lensShot.style.label}" else "")
@@ -1896,17 +1903,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Centre crop of a full-field RAW develop to the zoom the viewfinder showed, scaled back to the
-     * frame's size so a 12 MP photo stays 12 MP (the phone's own JPEG zoom does the same).
-     */
-    private fun cropToZoom(full: android.graphics.Bitmap, crop: Float): android.graphics.Bitmap {
+    /** Centre crop of a full-field RAW develop to the zoom the viewfinder showed (no enlarging). */
+    private fun cropOnly(full: android.graphics.Bitmap, crop: Float): android.graphics.Bitmap {
         val cw = (full.width / crop).roundToInt().coerceIn(16, full.width)
         val ch = (full.height / crop).roundToInt().coerceIn(16, full.height)
         val cut = android.graphics.Bitmap.createBitmap(full, (full.width - cw) / 2, (full.height - ch) / 2, cw, ch)
-        val out = android.graphics.Bitmap.createScaledBitmap(cut, full.width, full.height, true)
-        if (cut !== full && cut !== out) cut.recycle()
-        if (out !== full) full.recycle()
+        if (cut !== full) full.recycle()
+        return cut
+    }
+
+    /** Back to the frame's size so a 12 MP photo stays 12 MP; smooth enlarging, after all the finishing. */
+    private fun enlarge(bmp: android.graphics.Bitmap, w: Int, h: Int): android.graphics.Bitmap {
+        val out = android.graphics.Bitmap.createScaledBitmap(bmp, w, h, true)
+        if (out !== bmp) bmp.recycle()
         return out
     }
 

@@ -58,4 +58,19 @@ class ToneCurveTest {
         assertTrue(out[0] > out[1] * 1.8)
         assertTrue(out[0] < 0.3)
     }
+
+    @Test fun darkenedRedKeepsItsStrength() {
+        // Darath 2026-12-08: reds looked maroon. Where the curve darkens, the colour difference
+        // must not shrink, so a red shadow stays as far from grey as before.
+        val out = DoubleArray(3)
+        ToneCurve.mapRgb(0.35, 0.12, 0.10, d.lut(), out)
+        assertTrue(out[0] - out[1] >= (0.35 - 0.12) * 0.95)
+        // RAW chroma boost: the same red, more colourful.
+        val boosted = DoubleArray(3)
+        ToneCurve.mapRgb(0.35, 0.12, 0.10, d.lut(), boosted, 1.22f)
+        assertTrue(boosted[0] - boosted[1] > out[0] - out[1])
+        // No curve: only the boost, and grey stays grey.
+        ToneCurve.mapRgb(0.5, 0.5, 0.5, null, boosted, 1.22f)
+        assertEquals(0.5, boosted[0], 1e-6); assertEquals(0.5, boosted[2], 1e-6)
+    }
 }

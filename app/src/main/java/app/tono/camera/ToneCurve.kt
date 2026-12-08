@@ -92,8 +92,19 @@ object ToneCurve {
         return lut[j] + (lut[j + 1] - lut[j]) * t
     }
 
-    /** Colour follows brightness to this power. */
+    /** Colour follows brightness to this power where the curve brightens. */
     private const val CHROMA = 0.5f
+
+    /**
+     * Where the curve darkens, the colour keeps its strength, so deep reds stay red instead of
+     * going maroon-grey (Darath, 2026-12-08); where it brightens, colour follows a little.
+     * Near black it fades so noise doesn't turn into coloured speckles.
+     */
+    fun chromaFactor(l: Float, l2: Float): Float {
+        if (l2 >= l) return (l2 / l).pow(CHROMA).coerceAtMost(1.8f)
+        val nearBlack = (l2 / 0.06f).coerceIn(0f, 1f)
+        return nearBlack + (1f - nearBlack) * (l2 / l)
+    }
 
     /** In place on Y (0..255) and the colour differences. */
     fun applyYcc(y: FloatArray, cb: FloatArray, cr: FloatArray, lut: FloatArray?) {
@@ -103,32 +114,36 @@ object ToneCurve {
             val l2 = interp(lut, l)
             y[k] = l2 * 255f
             if (l <= 0.002f) { if (l2 <= 0.002f) { cb[k] = 0f; cr[k] = 0f }; continue }
-            val f = (l2 / l).pow(CHROMA).coerceIn(0.4f, 1.8f)
+            val f = chromaFactor(l, l2)
             cb[k] *= f; cr[k] *= f
         }
     }
 
     /** One sRGB colour (0..1) through the curve, for the viewfinder's preview cube. */
-    fun mapRgb(r: Double, g: Double, b: Double, lut: FloatArray, out: DoubleArray) {
+    fun mapRgb(r: Double, g: Double, b: Double, lut: FloatArray?, out: DoubleArray, chroma: Float = 1f) {
         val l = 0.299 * r + 0.587 * g + 0.114 * b
-        val l2 = interp(lut, l.toFloat()).toDouble()
+        val l2 = if (lut == null) l else interp(lut, l.toFloat()).toDouble()
         if (l <= 0.002) { out[0] = l2; out[1] = l2; out[2] = l2; return }
-        val f = (l2 / l).pow(CHROMA.toDouble()).coerceIn(0.4, 1.8)
+        val f = chromaFactor(l.toFloat(), l2.toFloat()).toDouble() * chroma
         out[0] = (l2 + (r - l) * f).coerceIn(0.0, 1.0)
         out[1] = (l2 + (g - l) * f).coerceIn(0.0, 1.0)
         out[2] = (l2 + (b - l) * f).coerceIn(0.0, 1.0)
     }
 
-    /** The same on an ARGB bitmap (25/50 MP, which skip the YCbCr finish), a row at a time. */
-    fun applyBitmap(bmp: Bitmap, lut: FloatArray?) {
-        if (lut == null) return
+    /**
+     * The same on an ARGB bitmap (25/50 MP, which skip the YCbCr finish), a row at a time.
+     * [chroma] scales the colour too (RAW develops, see Tuning.night.rawChroma); with no curve
+     * only that is applied.
+     */
+    fun applyBitmap(bmp: Bitmap, lut: FloatArray?, chroma: Float = 1f) {
+        if (lut == null && chroma == 1f) return
         val w = bmp.width; val h = bmp.height; val row = IntArray(w)
         val out = DoubleArray(3)
         for (y in 0 until h) {
             bmp.getPixels(row, 0, w, 0, y, w, 1)
             for (x in 0 until w) {
                 val c = row[x]
-                mapRgb(((c shr 16) and 255) / 255.0, ((c shr 8) and 255) / 255.0, (c and 255) / 255.0, lut, out)
+                mapRgb(((c shr 16) and 255) / 255.0, ((c shr 8) and 255) / 255.0, (c and 255) / 255.0, lut, out, chroma)
                 row[x] = (c and (0xFF shl 24)) or (to8(out[0]) shl 16) or (to8(out[1]) shl 8) or to8(out[2])
             }
             bmp.setPixels(row, 0, w, 0, y, w, 1)

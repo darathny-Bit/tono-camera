@@ -81,6 +81,14 @@ data class NightParams(
     val sCurve: Float = 0.35f, // unused since build 139: the Curve slider (ToneCurve, pref "curve") sets it
     /** Leica-style micro-contrast pop on every shot except film recipes (MicroPop; 0 = off, 1 = tuned look). */
     val pop: Float = 1.0f,
+    /** Extra RAW frames for a zoomed lens style (only the middle of each frame is used). */
+    val zoomExtraFrames: Int = 2,
+    /**
+     * Colour after a RAW develop. The DNG matrices give measured colour without the saturation a
+     * camera's own rendering adds, so photos looked pale, skin grey and reds maroon (Darath,
+     * 2026-12-08). Chroma is raised by this factor before the curve and look.
+     */
+    val rawChroma: Float = 1.22f,
     /** Noise assumed for the pop where no merge measured it (0..255 units): one frame, and 25/50 MP merges. */
     val popSigmaSingle: Float = 3f,
     val popSigmaHiRes: Float = 2f,

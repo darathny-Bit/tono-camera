@@ -250,7 +250,7 @@ object NightMerge {
             }
         }
         bmp.recycle()
-        finishYcc(yP, cb, cr, w, h, framesUsed, hdr, rich, onProgress, micro, fusion, neural, toneLut)
+        finishYcc(yP, cb, cr, w, h, framesUsed, hdr, rich, onProgress, micro, fusion, neural, toneLut, rawColour = true)
     }
 
     /** Denoise, optional HDR / Rich tone, sharpen; Y/Cb/Cr in 0..255 units. Returns the finished bitmap. */
@@ -258,6 +258,7 @@ object NightMerge {
         yP: FloatArray, cb: FloatArray, cr: FloatArray, w: Int, h: Int,
         framesUsed: Float, hdr: Boolean, rich: Boolean, onProgress: (Float) -> Unit, micro: Float = 0f, fusion: Float = 0f, neural: Boolean = false,
         toneLut: FloatArray? = null,
+        rawColour: Boolean = false,
     ): Bitmap {
         val tp = Tuning.night
         val n = w * h
@@ -356,6 +357,11 @@ object NightMerge {
             }
         }
 
+        // RAW develops are colorimetric and look pale next to a camera JPEG: give the colour back.
+        if (rawColour) {
+            val k = tp.rawChroma
+            for (i in 0 until n) { cb[i] *= k; cr[i] *= k }
+        }
         // Photo shots: Darath's tone curve (before the pop, so the pop's mid-tone weighting sees
         // the final tones).
         ToneCurve.applyYcc(yP, cb, cr, toneLut)
