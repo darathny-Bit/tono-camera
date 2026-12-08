@@ -236,7 +236,7 @@ object NightMerge {
     }
 
     /** Finishing for a merged picture that is already a display-sRGB bitmap (e.g. developed raw). */
-    suspend fun finishBitmap(bmp: Bitmap, framesUsed: Float, hdr: Boolean, rich: Boolean, micro: Float = 0f, fusion: Float = 0f, neural: Boolean = false, toneLut: FloatArray? = null, onProgress: (Float) -> Unit = {}): Bitmap = withContext(Dispatchers.Default) {
+    suspend fun finishBitmap(bmp: Bitmap, framesUsed: Float, hdr: Boolean, rich: Boolean, micro: Float = 0f, fusion: Float = 0f, neural: Boolean = false, toneLut: FloatArray? = null, rawChroma: Float = 1f, onProgress: (Float) -> Unit = {}): Bitmap = withContext(Dispatchers.Default) {
         val w = bmp.width; val h = bmp.height; val n = w * h
         val yP = FloatArray(n); val cb = FloatArray(n); val cr = FloatArray(n)
         val row = IntArray(w)
@@ -250,7 +250,7 @@ object NightMerge {
             }
         }
         bmp.recycle()
-        finishYcc(yP, cb, cr, w, h, framesUsed, hdr, rich, onProgress, micro, fusion, neural, toneLut, rawColour = true)
+        finishYcc(yP, cb, cr, w, h, framesUsed, hdr, rich, onProgress, micro, fusion, neural, toneLut, rawChroma)
     }
 
     /** Denoise, optional HDR / Rich tone, sharpen; Y/Cb/Cr in 0..255 units. Returns the finished bitmap. */
@@ -258,7 +258,7 @@ object NightMerge {
         yP: FloatArray, cb: FloatArray, cr: FloatArray, w: Int, h: Int,
         framesUsed: Float, hdr: Boolean, rich: Boolean, onProgress: (Float) -> Unit, micro: Float = 0f, fusion: Float = 0f, neural: Boolean = false,
         toneLut: FloatArray? = null,
-        rawColour: Boolean = false,
+        rawChroma: Float = 1f,
     ): Bitmap {
         val tp = Tuning.night
         val n = w * h
@@ -358,9 +358,11 @@ object NightMerge {
         }
 
         // RAW develops are colorimetric and look pale next to a camera JPEG: give the colour back.
-        if (rawColour) {
-            val k = tp.rawChroma
+        if (rawChroma != 1f) {
+            val k = rawChroma
             for (i in 0 until n) { cb[i] *= k; cr[i] *= k }
+            // Deeper reds and warmer skin, nothing else (ColourDepth).
+            ColourDepth.applyYcc(yP, cb, cr)
         }
         // Photo shots: Darath's tone curve (before the pop, so the pop's mid-tone weighting sees
         // the final tones).

@@ -32,6 +32,8 @@ class RawDeveloper(
     private val chromaNoiseReduction: Boolean = true,
     /** Edge-directed demosaic (true) or Malvar-He-Cutler (false). */
     private val directional: Boolean = Tuning.directionalDemosaic,
+    /** Set black at the scene's flare level, as a camera's rendering does (Tuning.blackQuantile). */
+    private val blackPoint: Boolean = false,
 ) {
     private val w = raw.width
     private val h = raw.height
@@ -48,6 +50,8 @@ class RawDeveloper(
     var camToSrgb = DoubleArray(9); private set
     var exposure = 1.0; private set
     var neutralKelvin = 5500.0; private set
+    /** Display-linear level taken as black (0 = none). */
+    var black = 0.0; private set
 
     private val cw = (w + 1) / 2
     private val ch = (h + 1) / 2
@@ -447,7 +451,9 @@ class RawDeveloper(
             val mid = (lo + hi) / 2
             if (meanLog(exp(mid)) < target) lo = mid else hi = mid
         }
-        return exp((lo + hi) / 2)
+        val e = exp((lo + hi) / 2)
+        if (blackPoint && samples.isNotEmpty()) black = flareBlack(samples.map { it * e })
+        return e
     }
 
     // ------------------------------------------------------------------ output
@@ -459,6 +465,7 @@ class RawDeveloper(
         val wcx = (warp?.cx ?: 0.5) * (w - 1); val wcy = (warp?.cy ?: 0.5) * (h - 1)
         val m = sqrt(maxOf(wcx, w - 1 - wcx).pow(2) + maxOf(wcy, h - 1 - wcy).pow(2))
         val e = exposure.toFloat()
+        val bk = black.toFloat(); val bs = 1f / (1f - bk)
         val y = row + oy
         for (i in 0 until outWidth) {
             var sx = i + ox; var sy = y
@@ -480,7 +487,11 @@ class RawDeveloper(
                 rgb[2] = yv + chroma[1]
                 rgb[1] = (yv - 0.2126f * rgb[0] - 0.0722f * rgb[2]) / 0.7152f
             }
-            out[i] = (0xFF shl 24) or (enc(rgb[0] * e) shl 16) or (enc(rgb[1] * e) shl 8) or enc(rgb[2] * e)
+            if (bk > 0f) {
+                out[i] = (0xFF shl 24) or (enc((rgb[0] * e - bk) * bs) shl 16) or (enc((rgb[1] * e - bk) * bs) shl 8) or enc((rgb[2] * e - bk) * bs)
+            } else {
+                out[i] = (0xFF shl 24) or (enc(rgb[0] * e) shl 16) or (enc(rgb[1] * e) shl 8) or enc(rgb[2] * e)
+            }
         }
     }
 
@@ -506,6 +517,17 @@ class RawDeveloper(
         private const val ENC_MAX = 8f
         private const val ENC_STEPS = 96_000
         private const val LIN = 16384f
+
+        /**
+         * Black level from the scene's darkest tones (display-linear luminances after exposure):
+         * a low quantile is flare or haze, pulled most of the way to black, capped.
+         */
+        fun flareBlack(lum: List<Double>): Double {
+            if (lum.isEmpty()) return 0.0
+            val s = lum.sorted()
+            val q = s[(s.size * Tuning.blackQuantile).toInt().coerceIn(0, s.size - 1)].coerceAtLeast(0.0)
+            return (q * Tuning.blackShare).coerceAtMost(Tuning.blackMax.toDouble())
+        }
 
         /** Mean log of display-linear luminance over the centre of an sRGB ARGB image, for exposure matching. */
         fun meanLogLuminance(argb: IntArray, width: Int, height: Int): Double {

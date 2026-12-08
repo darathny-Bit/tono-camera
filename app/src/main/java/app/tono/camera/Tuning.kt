@@ -11,6 +11,15 @@ object Tuning {
     @Volatile var directionalDemosaic = true
     /** RAW develop: even out the two green pixel kinds before the demosaic (no 2-pixel grid on smooth areas). */
     @Volatile var greenMatch = true
+
+    /**
+     * RAW black point: flare and haze (shooting toward the light) lift the darkest tones and wash a
+     * picture out. The darkest [blackQuantile] of the scene is pulled [blackShare] of the way to black,
+     * at most [blackMax] (display-linear), so real shadow detail stays.
+     */
+    @Volatile var blackQuantile = 0.004f
+    @Volatile var blackShare = 0.8f
+    @Volatile var blackMax = 0.02f
     /** Photo: follow faces in the viewfinder for focus and exposure, and keep them sharp in lens styles. */
     @Volatile var faceTracking = true
 }
@@ -89,6 +98,15 @@ data class NightParams(
      * 2026-12-08). Chroma is raised by this factor before the curve and look.
      */
     val rawChroma: Float = 1.22f,
+    /**
+     * Hue-selective colour on RAW photos (ColourDepth). Darath, 2026-12-08: hues are right, but reds
+     * lack depth and skin looks pale. Reds: darker by up to [redDepth], richer by [redChroma].
+     * Skin: richer by [skinChroma], warmer by [skinWarmth] (0..255 colour-difference units).
+     */
+    val redDepth: Float = 0.07f,
+    val redChroma: Float = 0.08f,
+    val skinChroma: Float = 0.08f,
+    val skinWarmth: Float = 2f,
     /** Noise assumed for the pop where no merge measured it (0..255 units): one frame, and 25/50 MP merges. */
     val popSigmaSingle: Float = 3f,
     val popSigmaHiRes: Float = 2f,
