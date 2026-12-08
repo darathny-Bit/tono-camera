@@ -34,6 +34,8 @@ class RawDeveloper(
     private val directional: Boolean = Tuning.directionalDemosaic,
     /** Set black at the scene's flare level, as a camera's rendering does (Tuning.blackQuantile). */
     private val blackPoint: Boolean = false,
+    /** How many stops darker than mid-grey a dark scene may be shown (0 = always mid-grey). */
+    private val darkMaxStops: Float = Tuning.darkMaxStops,
 ) {
     private val w = raw.width
     private val h = raw.height
@@ -489,7 +491,7 @@ class RawDeveloper(
             val ev = raw.sceneEv(geo)
             sceneEv = ev
             val below = if (ev == null) 0.0 else (Tuning.darkEv - ev).coerceAtLeast(0.0)
-            ln(0.16) - ln(2.0) * (below * Tuning.darkSlope).coerceAtMost(Tuning.darkMaxStops.toDouble())
+            ln(0.16) - ln(2.0) * (below * Tuning.darkSlope).coerceAtMost(darkMaxStops.toDouble())
         }
         fun meanLog(e: Double) = samples.sumOf { ln(shoulder(it * e).coerceAtLeast(0.0) + 1e-3) } / samples.size
         var lo = ln(base) - 4; var hi = ln(base) + 6
