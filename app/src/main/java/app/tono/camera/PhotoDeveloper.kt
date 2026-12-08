@@ -63,6 +63,11 @@ object PhotoDeveloper {
         popSigma: Float? = null,
         /** Darath's tone curve (Photo mode, not film recipes). */
         toneLut: FloatArray? = null,
+        /**
+         * Clean up noise first (NightMerge's measured-noise denoise, neural where it is strong):
+         * for single frames shot at high ISO, such as flash in a dark room (ISO 2400 came out grainy).
+         */
+        denoise: Boolean = false,
     ): Pair<Uri, Bitmap> = developLock.withLock { withContext(Dispatchers.Default) {
         val opts = BitmapFactory.Options().apply {
             inMutable = true
@@ -90,6 +95,7 @@ object PhotoDeveloper {
             bitmap = rotated
         }
 
+        if (denoise) bitmap = NightMerge.finishBitmap(bitmap, 1f, hdr = false, rich = false, neural = true)
         // Flash: black point and S-curve first, so the look starts from a contrasty frame.
         if (flash) applyFlashTone(bitmap)
         if (toneLut != null && look !is FilmLook) ToneCurve.applyBitmap(bitmap, toneLut)

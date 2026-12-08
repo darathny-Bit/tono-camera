@@ -121,6 +121,11 @@ data class NightParams(
     val skinWarmth: Float = 2f,
     /** Noise assumed for the pop where no merge measured it (0..255 units): one frame, and 25/50 MP merges. */
     val popSigmaSingle: Float = 3f,
+    /**
+     * Flash frames are denoised first, but they are single frames, often at ISO 2000+ in a dark room
+     * (Darath, 2026-12-08: grainy): the pop is cored harder so it doesn't bring the grain back.
+     */
+    val popSigmaFlash: Float = 5f,
     val popSigmaHiRes: Float = 2f,
     /**
      * Exposure-fusion local tone mapping strength (0 = off). HDR toggle uses its own stronger map.
