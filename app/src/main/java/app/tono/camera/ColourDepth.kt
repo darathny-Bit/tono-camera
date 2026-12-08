@@ -44,6 +44,19 @@ object ColourDepth {
         return red * gate to skin * gate
     }
 
+    /**
+     * Colour gain for a RAW develop: the full [boost] for real colours, less than 1 for
+     * near-neutrals, so a slight white-balance cast on a wall or a grey is eased instead of
+     * amplified. [y] and [chroma] (the length of Cb, Cr) in 0..255 units.
+     */
+    fun neutralAwareGain(y: Float, chroma: Float, boost: Float): Float {
+        val tp = Tuning.night
+        val rel = chroma / maxOf(y, 24f)
+        val t = ((rel - tp.neutralLo) / (tp.neutralHi - tp.neutralLo)).coerceIn(0f, 1f)
+        val s = t * t * (3 - 2 * t)
+        return tp.neutralKeep + (boost - tp.neutralKeep) * s
+    }
+
     fun applyYcc(y: FloatArray, cb: FloatArray, cr: FloatArray) {
         val tp = Tuning.night
         val dk = tp.redDepth; val rc = tp.redChroma; val sc = tp.skinChroma; val sw = tp.skinWarmth

@@ -373,7 +373,12 @@ object NightMerge {
         // RAW develops are colorimetric and look pale next to a camera JPEG: give the colour back.
         if (rawChroma != 1f) {
             val k = rawChroma
-            for (i in 0 until n) { cb[i] *= k; cr[i] *= k }
+            parallelRange(n) { i0, i1 ->
+                for (i in i0 until i1) {
+                    val g = ColourDepth.neutralAwareGain(yP[i], sqrt(cb[i] * cb[i] + cr[i] * cr[i]), k)
+                    cb[i] *= g; cr[i] *= g
+                }
+            }
             // Deeper reds and warmer skin, nothing else (ColourDepth).
             ColourDepth.applyYcc(yP, cb, cr)
         }
