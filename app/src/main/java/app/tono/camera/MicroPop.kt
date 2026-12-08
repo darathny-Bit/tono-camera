@@ -237,14 +237,24 @@ object MicroPop {
             }
             System.arraycopy(tmp, 0, p, o, w)
         }
-        for (x in 0 until w) {
-            var s = 0f
-            for (y in -r..r) s += p[y.coerceIn(0, h - 1) * w + x]
+        // Columns 32 at a time, reading along rows (one column at a time missed the cache on every read).
+        val block = 32
+        val sums = FloatArray(block)
+        val col = FloatArray(block * h)
+        var bx = 0
+        while (bx < w) {
+            val bw = minOf(block, w - bx)
+            java.util.Arrays.fill(sums, 0f)
+            for (y in -r..r) { val o = y.coerceIn(0, h - 1) * w + bx; for (k in 0 until bw) sums[k] += p[o + k] }
             for (y in 0 until h) {
-                tmp[y] = s / (2 * r + 1)
-                s += p[(y + r + 1).coerceAtMost(h - 1) * w + x] - p[(y - r).coerceAtLeast(0) * w + x]
+                val t = y * bw
+                for (k in 0 until bw) col[t + k] = sums[k] / (2 * r + 1)
+                val add = (y + r + 1).coerceAtMost(h - 1) * w + bx
+                val sub = (y - r).coerceAtLeast(0) * w + bx
+                for (k in 0 until bw) sums[k] += p[add + k] - p[sub + k]
             }
-            for (y in 0 until h) p[y * w + x] = tmp[y]
+            for (y in 0 until h) System.arraycopy(col, y * bw, p, y * w + bx, bw)
+            bx += bw
         }
     }
 }

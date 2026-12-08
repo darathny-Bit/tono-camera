@@ -13,8 +13,9 @@ android {
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // Pixels are arm64; leaving out x86 and 32-bit ARM libraries keeps the download small.
-        ndk { abiFilters += listOf("arm64-v8a") }
+        // Pixels are arm64. x86_64 too, so the end-to-end emulator runs the depth model and face
+        // detection natively (under ARM translation one depth pass took 6 minutes); size is no concern.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     // On-phone speed tests run against the real (release) build, signed with the same key.

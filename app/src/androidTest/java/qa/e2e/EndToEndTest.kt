@@ -185,7 +185,7 @@ class EndToEndTest {
     }
 
     /** One standard scenario: set it up, screenshot, shoot, check the photo, record times. */
-    private fun scenarioShot(name: String, timeoutMs: Long = 120_000, setup: () -> Unit = {}): Pair<ShotTimes, Uri> {
+    private fun scenarioShot(name: String, timeoutMs: Long = 300_000, setup: () -> Unit = {}): Pair<ShotTimes, Uri> {
         setup()
         screenshot(name)
         val s = shoot(name, timeoutMs = timeoutMs).first()
@@ -259,23 +259,23 @@ class EndToEndTest {
         mode(0)
         screenshot("night")
         layoutAudit("night")
-        scenarioShot("night", timeoutMs = 240_000)
+        scenarioShot("night", timeoutMs = 400_000)
         // Night HDR
         click(R.id.btnMore)
         onUi { a -> a.findViewById<View>(R.id.btnHdr).let { if (it.visibility == View.VISIBLE) it.performClick() } }
-        scenarioShot("night-hdr", timeoutMs = 240_000)
+        scenarioShot("night-hdr", timeoutMs = 400_000)
         close()
     }
 
     @Test fun a07_lensStylesAndAperture() {
         for ((lens, f) in listOf("lumen28" to "1.4", "lumen28" to "8.0", "nocturne50" to "1.2", "nocturne50" to "4.0")) {
             launch { it.putInt("resLevel", 0).putString("lens", lens).putString("aperture_$lens", f) }
-            scenarioShot("lens-$lens-f$f", timeoutMs = 240_000)
+            scenarioShot("lens-$lens-f$f", timeoutMs = 400_000)
             close()
         }
         // No lens style, aperture ring set: plain depth blur.
         launch { it.putInt("resLevel", 0).putString("aperture_plain", "2.0") }
-        scenarioShot("lens-plain-f2", timeoutMs = 240_000)
+        scenarioShot("lens-plain-f2", timeoutMs = 400_000)
         close()
         // Lens style with 50 MP (super-res, then crop to the lens framing).
         launch { it.putInt("resLevel", 2).putString("lens", "nocturne50").putString("aperture_nocturne50", "2.0") }
@@ -343,12 +343,12 @@ class EndToEndTest {
         // ImageCapture.FLASH_MODE_ON = 1. The emulator has no real flash: this runs Tono's flash path
         // (no-flash frames + flash frame, fusion, flash tone) with an unlit frame.
         launch { it.putInt("resLevel", 0).putInt("flash", 1) }
-        scenarioShot("flash-on", timeoutMs = 240_000)
+        scenarioShot("flash-on", timeoutMs = 400_000)
         close()
         // Flash with RAW off (film recipe on JPEG): single flash frame path.
         ctx.getSharedPreferences("tono_recipes", Context.MODE_PRIVATE).edit().putBoolean("raw", false).commit()
         launch { it.putInt("resLevel", 0).putInt("flash", 1).putString("look", "film") }
-        scenarioShot("flash-film-jpeg", timeoutMs = 240_000)
+        scenarioShot("flash-film-jpeg", timeoutMs = 400_000)
         close()
         ctx.getSharedPreferences("tono_recipes", Context.MODE_PRIVATE).edit().putBoolean("raw", true).commit()
         // The flash button cycles Auto -> On -> Off.
@@ -363,7 +363,7 @@ class EndToEndTest {
         launch { it.putInt("resLevel", 0) }
         click(R.id.btnMore); click(R.id.btnTimer) // 3 s
         click(R.id.btnMore)
-        val (s, _) = scenarioShot("timer-3s", timeoutMs = 120_000)
+        val (s, _) = scenarioShot("timer-3s")
         record("timer-3s-delay", if (s.shutter > 0) "info" else "FAIL", "timer then shot; shutter event after the countdown")
         close()
     }
@@ -405,7 +405,7 @@ class EndToEndTest {
         launch { it.putInt("resLevel", 0) }
         val pressedAt = SystemClock.elapsedRealtime()
         // Six presses 250 ms apart, like trying to catch a moment with people.
-        val got = shoot("rapid-fire", count = 6, gapMs = 250, timeoutMs = 240_000, expectSaved = 1)
+        val got = shoot("rapid-fire", count = 6, gapMs = 250, timeoutMs = 400_000, expectSaved = 1)
         val accepted = got.size
         val gaps = got.zipWithNext { a, b -> b.shutter - a.shutter }
         record("rapid-fire", "info", "6 presses 250 ms apart: $accepted shots taken, gaps between accepted shots ${gaps} ms, last saved after ${got.last().saved - pressedAt} ms")

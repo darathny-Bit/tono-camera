@@ -160,7 +160,14 @@ class MainActivity : AppCompatActivity() {
     private var flashMode = ImageCapture.FLASH_MODE_AUTO
     private var timerSeconds = 0
     private var lastUri: Uri? = null
+    /** True while frames are being captured (the shutter waits); merges run on afterwards. */
     private var busy = false
+        set(v) {
+            field = v
+            // A press during a capture isn't dropped: it takes the next photo as soon as the camera is free.
+            if (!v && pendingShutter) { pendingShutter = false; shutter.post { onShutter() } }
+        }
+    private var pendingShutter = false
     private var pendingUpdate: Updater.State.Available? = null
     private var lookStatus = "not started"
 
@@ -1165,7 +1172,10 @@ class MainActivity : AppCompatActivity() {
         if (mode == Mode.VIDEO) {
             toggleRecording(); return
         }
-        if (busy) return
+        if (busy) {
+            if (mode == Mode.PHOTO && timerSeconds == 0) { pendingShutter = true; shutterTick() }
+            return
+        }
         if (timerJob?.isActive == true) {
             timerJob?.cancel(); countdown.visibility = View.GONE; return
         }
@@ -1578,7 +1588,10 @@ class MainActivity : AppCompatActivity() {
     /** How long one high-res frame took last time, for the guide's countdown. */
     private var superFrameMs = 350L
     private var stabilisedPreview = false
-    private var stabiliseFailed = false
+    /** Kept for the life of the app: a failed stabilised bind costs a whole camera restart at every launch. */
+    private var stabiliseFailed: Boolean
+        get() = stabiliseFailedOnce
+        set(v) { stabiliseFailedOnce = v }
 
     /** High resolution from several handheld frames (see SuperRes). */
     private fun takeSuperResPhoto(ic: ImageCapture) {
@@ -2223,12 +2236,17 @@ class MainActivity : AppCompatActivity() {
             when (event) {
                 is VideoRecordEvent.Start -> {
                     shutterTick()
+                    // Like the stock app: no mode or camera switching mid-recording.
+                    findViewById<View>(R.id.modeStrip).visibility = View.INVISIBLE
+                    findViewById<View>(R.id.btnSwitch).visibility = View.INVISIBLE
                     shutter.style = ShutterButton.Style.RECORDING
                     recTime.visibility = View.VISIBLE
                     startRecordTicker()
                 }
                 is VideoRecordEvent.Finalize -> {
                     shutterTick()
+                    findViewById<View>(R.id.modeStrip).visibility = View.VISIBLE
+                    findViewById<View>(R.id.btnSwitch).visibility = View.VISIBLE
                     shutter.style = ShutterButton.Style.VIDEO
                     recTime.visibility = View.GONE
                     recordTicker?.cancel()
@@ -2515,6 +2533,7 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         // A self-timer left running would fire with the camera closed.
         if (timerJob?.isActive == true) { timerJob?.cancel(); countdown.visibility = View.GONE }
+        pendingShutter = false
         ShotProcessing.onChange = null
         motionJob?.cancel(); motionJob = null
         sensorManager?.unregisterListener(levelListener)
@@ -2912,11 +2931,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showUpdateDialog() {
         Updater.forgetOldKey(this)
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.updates_title)
-            .setMessage(
-                getString(R.string.updates_body, Updater.currentVersionName(this)) +
-                    "\n\nViewfinder: $lookStatus\nTone curve: $tonemapStatus\nFilm RAW: $rawStatus" +
+        val details = "Viewfinder: $lookStatus\nTone curve: $tonemapStatus\nFilm RAW: $rawStatus" +
                     "\nNight/Rich: ${if (rawStackBound) "Tono RAW merge" else if (nightUsesExtension) "phone night mode" else "Tono JPEG merge"}; last: $stackStatus" +
                     "\nFlash: $flashStatus" +
                     "\nStuck frames: $stuckStatus" +
@@ -2928,8 +2943,18 @@ class MainActivity : AppCompatActivity() {
                     "\nAuto colour (last photo): ${PhotoDeveloper.lastAutoWeights}" +
                     "\nFull sensor: $maxResReport" +
                     "\nLens depth: ${DepthEstimator.status}\nLast lens photo: ${PhotoDeveloper.lastLensNote}"
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.updates_title)
+            .setMessage(
+                getString(R.string.updates_body, Updater.currentVersionName(this)) +
+                    "\n\nWhat the camera did (send this along with any problem):\n" + details
             )
             .setPositiveButton(R.string.updates_check) { _, _ -> checkForUpdate(showResult = true) }
+            .setNeutralButton("Copy info") { _, _ ->
+                getSystemService(android.content.ClipboardManager::class.java)
+                    ?.setPrimaryClip(android.content.ClipData.newPlainText("Tono info", "Tono ${Updater.currentVersionName(this)}\n$details"))
+                Toast.makeText(applicationContext, "Copied", Toast.LENGTH_SHORT).show()
+            }
             .setNegativeButton(R.string.updates_close, null)
             .show()
     }
@@ -2958,6 +2983,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         /** Emulators have no flash unit: end-to-end tests set this to run the flash code path anyway. */
         @JvmStatic @Volatile var fakeFlashUnitForTests = false
+        @Volatile private var stabiliseFailedOnce = false
         /** Shots allowed to wait for processing at once (each holds its frames in memory). */
         private const val MAX_QUEUED = 4
         /** How long a single frame may take to arrive (plus twice its exposure) before the shot gives up on it. */
