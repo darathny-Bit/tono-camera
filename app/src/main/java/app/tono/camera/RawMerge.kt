@@ -308,13 +308,13 @@ object RawMerge {
 
 /** Develops a merged raw with the phone's own colour calibration (no film recipe). */
 object RawStackDeveloper {
-    suspend fun develop(raw: RawImage, softHighlights: Boolean, chroma: Boolean = true, darkMaxStops: Float = Tuning.darkMaxStops): android.graphics.Bitmap = withContext(Dispatchers.Default) {
+    suspend fun develop(raw: RawImage, softHighlights: Boolean, chroma: Boolean = true, darkMaxStops: Float = Tuning.darkMaxStops, evBias: Double = 0.0): android.graphics.Bitmap = withContext(Dispatchers.Default) {
         val recipe = FilmRecipe(
             id = "tono-stack", name = "Tono",
             dynamicRange = if (softHighlights) FilmRecipe.DynamicRange.DR400 else FilmRecipe.DynamicRange.DR200,
         )
         // Without colour clean-up (50 MP), Malvar gives fewer false colours than the edge-directed demosaic.
-        val dev = RawDeveloper(raw, recipe, 1.0, null, chroma, directional = chroma && Tuning.directionalDemosaic, blackPoint = true, darkMaxStops = darkMaxStops)
+        val dev = RawDeveloper(raw, recipe, 1.0, null, chroma, directional = chroma && Tuning.directionalDemosaic, blackPoint = true, darkMaxStops = darkMaxStops, evBias = evBias)
         dev.prepare()
         val bmp = android.graphics.Bitmap.createBitmap(dev.outWidth, dev.outHeight, android.graphics.Bitmap.Config.ARGB_8888)
         coroutineScope {

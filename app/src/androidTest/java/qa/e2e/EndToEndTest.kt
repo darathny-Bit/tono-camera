@@ -77,6 +77,10 @@ class EndToEndTest {
         ctx.getSharedPreferences("tono_update", Context.MODE_PRIVATE).edit()
             .putLong("last_check", System.currentTimeMillis()).apply() // no update check on launch
         outDir.mkdirs()
+        // Shots still developing from the last scenario would queue ahead of this one's: wait for them.
+        val until = SystemClock.elapsedRealtime() + 480_000
+        while (ShotProcessing.count > 0 && SystemClock.elapsedRealtime() < until) Thread.sleep(250)
+        if (ShotProcessing.count > 0) record("setup", "WARN", "${ShotProcessing.count} shots from earlier still developing after 8 min")
     }
 
     // ------------------------------------------------------------------ helpers
@@ -129,7 +133,7 @@ class EndToEndTest {
             if (i < count - 1) Thread.sleep(gapMs)
         }
         val until = SystemClock.elapsedRealtime() + timeoutMs
-        fun mine() = shots.filterKeys { it !in before }.values.toList()
+        fun mine() = shots.filterKeys { it !in before }.values.filter { it.shutter > 0 }
         while (SystemClock.elapsedRealtime() < until) {
             val m = mine()
             if (m.count { it.saved > 0 } >= expectSaved && ShotProcessing.count == 0) break
@@ -414,11 +418,11 @@ class EndToEndTest {
         click(R.id.shutter)
         // Leave as soon as the frames are in; the merge must still finish and save.
         val until = SystemClock.elapsedRealtime() + 30_000
-        while (SystemClock.elapsedRealtime() < until && shots.filterKeys { it !in before }.values.none { it.captured > 0 }) Thread.sleep(50)
+        while (SystemClock.elapsedRealtime() < until && shots.filterKeys { it !in before }.values.none { it.captured > 0 && it.shutter > 0 }) Thread.sleep(50)
         scenario.moveToState(Lifecycle.State.CREATED)
         val until2 = SystemClock.elapsedRealtime() + 120_000
-        while (SystemClock.elapsedRealtime() < until2 && shots.filterKeys { it !in before }.values.none { it.saved > 0 }) Thread.sleep(200)
-        val s = shots.filterKeys { it !in before }.values.firstOrNull { it.saved > 0 }
+        while (SystemClock.elapsedRealtime() < until2 && shots.filterKeys { it !in before }.values.none { it.saved > 0 && it.shutter > 0 }) Thread.sleep(200)
+        val s = shots.filterKeys { it !in before }.values.firstOrNull { it.saved > 0 && it.shutter > 0 }
         record("background-save", if (s != null) "ok" else "FAIL", if (s != null) "saved ${s.saved - s.shutter} ms after the press while Tono was in the background" else "not saved within 120 s in the background")
         scenario.moveToState(Lifecycle.State.RESUMED)
         waitForPreview("resume")
@@ -507,14 +511,15 @@ class EndToEndTest {
         val notes = ArrayList<String>()
         onUi { a ->
             val d = a.resources.displayMetrics.density
-            val screen = Rect(0, 0, a.resources.displayMetrics.widthPixels, a.resources.displayMetrics.heightPixels)
+            val screen = Rect(0, 0, a.window.decorView.width, a.window.decorView.height)
             val targets = ArrayList<Pair<View, Rect>>()
             fun walk(v: View) {
                 if (!v.isShown) return
-                val r = IntArray(2).also { v.getLocationOnScreen(it) }
-                val rect = Rect(r[0], r[1], r[0] + v.width, r[1] + v.height)
-                if (v.hasOnClickListeners() && v.width > 0 && v.height > 0 && v.alpha > 0.05f) targets += v to rect
-                if (v.hasOnClickListeners() && !Rect(rect).intersect(screen)) notes += "off screen: ${label(a, v)}"
+                // Visible rect on screen, with rotations and translations applied (a rotated chevron reports a wrong location otherwise).
+                val rect = Rect()
+                if (!v.getGlobalVisibleRect(rect)) { if (v.hasOnClickListeners()) notes += "off screen: ${label(a, v)}"; if (v !is ViewGroup) return }
+                if (v.hasOnClickListeners() && rect.width() > 0 && rect.height() > 0 && v.alpha > 0.05f) targets += v to rect
+                if (v.hasOnClickListeners() && rect.bottom > screen.bottom + 2) notes += "below the screen edge: ${label(a, v)}"
                 if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
             }
             walk(a.window.decorView)

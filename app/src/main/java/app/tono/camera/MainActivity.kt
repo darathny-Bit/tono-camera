@@ -322,6 +322,8 @@ class MainActivity : AppCompatActivity() {
             text = label
             textSize = 13f
             gravity = Gravity.CENTER
+            // At least 40 dp tall (48 dp with the bar's padding), so a finger finds it.
+            minHeight = dp(40); minWidth = dp(48)
             setPadding(dp(12), dp(5), dp(12), dp(5))
             setTextColor(if (selected) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
             background = if (selected)
@@ -447,6 +449,7 @@ class MainActivity : AppCompatActivity() {
                 text = l.label
                 textSize = 14f
                 gravity = Gravity.CENTER
+                minHeight = dp(40); minWidth = dp(48)
                 setPadding(dp(14), dp(6), dp(14), dp(6))
                 val selected = l.id == look.id
                 setTextColor(if (selected) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
@@ -465,6 +468,7 @@ class MainActivity : AppCompatActivity() {
             text = getString(R.string.look_film)
             textSize = 14f
             gravity = Gravity.CENTER
+            minHeight = dp(40); minWidth = dp(48)
             setPadding(dp(14), dp(6), dp(14), dp(6))
             setTextColor(if (selected) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
             background = if (selected)
@@ -969,7 +973,7 @@ class MainActivity : AppCompatActivity() {
                 tag = stop
                 textSize = 13f
                 gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(40), dp(32)).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(40)).apply {
                     marginStart = dp(2); marginEnd = dp(2)
                 }
                 setOnClickListener { goToZoom(stop) }
@@ -1045,9 +1049,15 @@ class MainActivity : AppCompatActivity() {
             override fun onDown(e: MotionEvent) = true
 
             override fun onSingleTapUp(e: MotionEvent): Boolean {
-                if (lookPicker.visibility == View.VISIBLE || wbPicker.visibility == View.VISIBLE) {
+                // A tap on the viewfinder first closes whatever menu is open, like the stock app.
+                val panel = findViewById<View>(R.id.quickPanel)
+                if (lookPicker.visibility == View.VISIBLE || wbPicker.visibility == View.VISIBLE || panel.visibility == View.VISIBLE) {
                     lookPicker.visibility = View.GONE
                     wbPicker.visibility = View.GONE
+                    if (panel.visibility == View.VISIBLE) {
+                        panel.visibility = View.GONE
+                        findViewById<View>(R.id.btnMore).animate().rotation(0f).setDuration(180).start()
+                    }
                     return true
                 }
                 focusAt(e.x, e.y, lock = false)
@@ -1104,6 +1114,13 @@ class MainActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(s: SeekBar) {}
             override fun onStopTrackingTouch(s: SeekBar) {}
         })
+    }
+
+    /** The brightness slider's setting in stops (0 when untouched or not offered). */
+    private fun userEv(): Double {
+        val st = camera?.cameraInfo?.exposureState ?: return 0.0
+        if (!st.isExposureCompensationSupported) return 0.0
+        return st.exposureCompensationIndex * st.exposureCompensationStep.toDouble()
     }
 
     private fun resetExposure() {
@@ -1570,6 +1587,7 @@ class MainActivity : AppCompatActivity() {
         val chosenLook = look
         val lensShot = currentLensShot()
         lensDepthWarning(lensShot)
+        val evBias = userEv()
         blink()
         // The same guide as Night: ring, countdown and the dot to keep centred while the frames are taken.
         val count = superFrames()
@@ -1637,13 +1655,15 @@ class MainActivity : AppCompatActivity() {
                     if (useRaw) {
                         val dng = java.io.File(dir, "${frames.size}.dng")
                         val jpg = java.io.File(dir, "${frames.size}.jpg")
-                        if (withFrameTimeout { captureRawPair(ic, dng, jpg) } == null) { srStuck = true; break }
+                        val got = keepFramesSoFar(frames.size, need = 2) { withFrameTimeout { captureRawPair(ic, dng, jpg) } } ?: break
+                        if (got.isTimeout) { srStuck = true; break }
                         frames.add(jpg.readBytes()); jpg.delete()
                         dngs += dng
                     } else {
-                        val got = withFrameTimeout { captureJpeg(ic) } ?: run { srStuck = true; null } ?: break
-                        if (frames.isEmpty()) rotation = got.second
-                        frames.add(got.first)
+                        val got = keepFramesSoFar(frames.size, need = 2) { withFrameTimeout { captureJpeg(ic) } } ?: break
+                        val frame = got.value ?: run { srStuck = true; null } ?: break
+                        if (frames.isEmpty()) rotation = frame.second
+                        frames.add(frame.first)
                     }
                     shutter.progress = 0.5f * (i + 1) / count
                     superFrameMs = (android.os.SystemClock.elapsedRealtime() - began) / (i + 1)
@@ -1674,11 +1694,15 @@ class MainActivity : AppCompatActivity() {
                         rotation = RawStackDeveloper.turnOf(mosaic)
                         // At 50 MP the developer's colour clean-up needs too much memory; 8 frames are clean anyway.
                         val big = mosaic.width.toLong() * mosaic.height > 30_000_000L
-                        val dev = RawStackDeveloper.develop(mosaic, softHighlights = false, chroma = !big)
+                        val dev = RawStackDeveloper.develop(mosaic, softHighlights = false, chroma = !big, evBias = evBias)
                         progress(0.9f)
                         SuperRes.sharpen(dev, Tuning.superRes.rawSharpenAmount)
-                        ToneCurve.applyBitmap(dev, photoToneLut(), Tuning.night.rawChroma)
-                        ColourDepth.applyBitmap(dev)
+                        val curve = photoToneLut()
+                        // Whole-picture passes on up to 50 MP: off the main thread, or the viewfinder freezes.
+                        withContext(Dispatchers.Default) {
+                            ToneCurve.applyBitmap(dev, curve, Tuning.night.rawChroma)
+                            ColourDepth.applyBitmap(dev)
+                        }
                         merged = dev
                         stackStatus = "RAW super-res ${dev.width}x${dev.height} from ${dngs.size} frames"
                     } catch (t: Throwable) {
@@ -1695,8 +1719,7 @@ class MainActivity : AppCompatActivity() {
                     // Same framing as the viewfinder; real detail only (no enlarging back up).
                     val full = merged!!
                     val cw = (full.width / crop).roundToInt(); val ch = (full.height / crop).roundToInt()
-                    merged = android.graphics.Bitmap.createBitmap(full, (full.width - cw) / 2, (full.height - ch) / 2, cw, ch)
-                    if (merged !== full) full.recycle()
+                    merged = withContext(Dispatchers.Default) { cropOnly(full, crop) }
                     SuperRes.lastReport += "; cropped ${"%.2f".format(crop)}x to ${cw}x$ch"
                 }
                 } finally {
@@ -1739,6 +1762,8 @@ class MainActivity : AppCompatActivity() {
         val cam = camera
         val exposure = cam?.cameraInfo?.exposureState
         val priorIndex = exposure?.exposureCompensationIndex ?: 0
+        // The RAW develop sets its own brightness, so the slider is passed on to it as stops.
+        val evBias = userEv()
         val hdr = !quick && nightHdr()
         // Lens style (plain Photo only): blur and character on top of the merged frame.
         val lensShot = if (photo) currentLensShot() else null
@@ -1825,14 +1850,16 @@ class MainActivity : AppCompatActivity() {
                     if (useRaw) {
                         val dng = java.io.File(dir, "${frames.size}.dng")
                         val jpg = java.io.File(dir, "${frames.size}.jpg")
-                        if (withFrameTimeout { captureRawPair(ic, dng, jpg) } == null) { stuck = true; break }
+                        val got = keepFramesSoFar(frames.size) { withFrameTimeout { captureRawPair(ic, dng, jpg) } } ?: break
+                        if (got.isTimeout) { stuck = true; break }
                         frames += jpg.readBytes()
                         jpg.delete()
                         dngs += dng
                     } else {
-                        val got = withFrameTimeout { captureJpeg(ic) } ?: run { stuck = true; null } ?: break
-                        if (frames.isEmpty()) rotation = got.second
-                        frames += got.first
+                        val got = keepFramesSoFar(frames.size) { withFrameTimeout { captureJpeg(ic) } } ?: break
+                        val frame = got.value ?: run { stuck = true; null } ?: break
+                        if (frames.isEmpty()) rotation = frame.second
+                        frames += frame.first
                     }
                     val now = android.os.SystemClock.elapsedRealtime() - start
                     val left = ((NightMerge.HOLD_MS - now + 999) / 1000).coerceAtLeast(0)
@@ -1855,20 +1882,26 @@ class MainActivity : AppCompatActivity() {
                 processing(+1)
                 queued = true
                 val progress: (Float) -> Unit = { }
+                val queuedAt = android.os.SystemClock.elapsedRealtime()
                 stackLock.lock()
+                CaptureTimings.stage(shot, "queue", android.os.SystemClock.elapsedRealtime() - queuedAt)
                 var stacked: android.graphics.Bitmap? = null
                 try {
                 if (useRaw) {
                     try {
+                        var t0 = android.os.SystemClock.elapsedRealtime()
+                        fun lap(name: String) { val now = android.os.SystemClock.elapsedRealtime(); CaptureTimings.stage(shot, name, now - t0); t0 = now }
                         val (merged, eff) = RawMerge.merge(dngs) { p -> progress(0.55f * p) }
+                        lap("merge")
                         dngs.forEach { it.delete() }
-                        var developed = RawStackDeveloper.develop(merged, softHighlights = !quick)
+                        var developed = RawStackDeveloper.develop(merged, softHighlights = !quick, evBias = evBias)
+                        lap("develop")
                         rotation = RawStackDeveloper.turnOf(merged)
                         // Crop now, enlarge after the finishing: denoise, pop and sharpening must see the
                         // real pixels. Enlarged first, the noise looked smooth to them, so it was sharpened
                         // into grain and the colour blotches grew into a pattern (Darath, 2026-12-08).
                         val fullW = developed.width; val fullH = developed.height
-                        if (rawCrop > 1.05f) developed = cropOnly(developed, rawCrop)
+                        if (rawCrop > 1.05f) developed = withContext(Dispatchers.Default) { cropOnly(developed, rawCrop) }
                         progress(0.7f)
                         val micro = Tuning.night.pop // every shot, Night too (cored by the noise left)
                         // Fusion lifts shadows; the stronger the curve, the less of it (Darath: moody, not washed out).
@@ -1876,7 +1909,8 @@ class MainActivity : AppCompatActivity() {
                         // S-curve on plain shots; a lens style brings its own rendering.
                         val curve = if (photo && !rich) photoToneLut() else null
                         stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro, fusion, neural = !quick, toneLut = curve, rawChroma = Tuning.night.rawChroma) { p -> progress(0.7f + 0.3f * p) }
-                        if (stacked.width != fullW) stacked = enlarge(stacked, fullW, fullH)
+                        lap("finish")
+                        if (stacked.width != fullW) stacked = withContext(Dispatchers.Default) { enlarge(stacked!!, fullW, fullH) }
                         stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)" +
                             (if (rawCrop > 1.05f) ", cropped ${"%.2f".format(rawCrop)}x to the zoom" else "") +
                             (if (lensShot != null) ", ${lensShot.style.label}" else "")
@@ -1895,9 +1929,11 @@ class MainActivity : AppCompatActivity() {
                 } finally {
                     stackLock.unlock()
                 }
+                val saveStart = android.os.SystemClock.elapsedRealtime()
                 val (uri, thumb) = PhotoDeveloper.developStackedAndSave(
                     applicationContext, stacked!!, frames[0], rotation, mirror, chosenLook, lensShot
                 )
+                CaptureTimings.stage(shot, "look+lens+save", android.os.SystemClock.elapsedRealtime() - saveStart)
                 CaptureTimings.saved(shot, uri)
                 lastUri = uri
                 showThumb(thumb)
@@ -1975,6 +2011,22 @@ class MainActivity : AppCompatActivity() {
         return kotlinx.coroutines.withTimeoutOrNull(FRAME_TIMEOUT_MS + 2 * exposureMs) { block() }
     }
 
+    /** One frame's outcome: [value] null means it timed out. */
+    private class FrameResult<T>(val value: T?) { val isTimeout get() = value == null }
+
+    /**
+     * Runs one frame capture. If the camera refuses it (for example Tono was left in the middle of
+     * a Night hold) after [need] frames are already in, returns null so the shot is made from the
+     * frames so far instead of being lost; with fewer, the error goes on to fail the shot.
+     */
+    private suspend fun <T> keepFramesSoFar(have: Int, need: Int = 1, frame: suspend () -> T?): FrameResult<T>? = try {
+        FrameResult(frame())
+    } catch (e: ImageCaptureException) {
+        if (have < need) throw e
+        Log.w(TAG, "Frame ${have + 1} failed (${e.message}); using the $have taken", e)
+        null
+    }
+
     /** A frame never came: log it, show it on the info screen and restart the camera so the next shot works. */
     private fun recoverFromStuckCapture(got: Int) {
         Log.w(TAG, "Camera stopped delivering frames after $got; rebinding")
@@ -2011,7 +2063,7 @@ class MainActivity : AppCompatActivity() {
             processing(+1)
             stackLock.lock()
             try {
-                val flashRaw = RawMerge.read(fd)
+                val flashRaw = withContext(Dispatchers.Default) { RawMerge.read(fd) }
                 val rotation = RawStackDeveloper.turnOf(flashRaw)
                 // The flash frame is exposed by the camera's own flash metering: show it as metered.
                 var picture = RawStackDeveloper.develop(flashRaw, softHighlights = false, darkMaxStops = 0f)
@@ -2045,12 +2097,12 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 val fullW = picture.width; val fullH = picture.height
-                if (rawCrop > 1.05f) picture = cropOnly(picture, rawCrop)
+                if (rawCrop > 1.05f) picture = withContext(Dispatchers.Default) { cropOnly(picture, rawCrop) }
                 var finished = NightMerge.finishBitmap(
                     picture, frames, hdr = false, rich = false, micro = Tuning.night.pop, fusion = 0f, neural = true,
                     toneLut = photoToneLut(), rawChroma = Tuning.night.rawChroma,
                 )
-                if (finished.width != fullW) finished = enlarge(finished, fullW, fullH)
+                if (finished.width != fullW) finished = withContext(Dispatchers.Default) { enlarge(finished, fullW, fullH) }
                 flashStatus = "RAW flash: $note (last photo)"
                 val (uri, thumb) = PhotoDeveloper.developStackedAndSave(
                     applicationContext, finished, exifJpeg, rotation, mirror, chosenLook, lensShot,
@@ -2342,7 +2394,9 @@ class MainActivity : AppCompatActivity() {
      */
     private fun showCurveEditor() {
         curvePanel?.let { return }
-        val root = findViewById<ViewGroup>(android.R.id.content)
+        // In the main layout, which keeps clear of the status and navigation bars (the buttons sat
+        // under the gesture bar before), and above the mode strip so the shutter stays free.
+        val root = findViewById<ConstraintLayout>(R.id.root)
         val editor = CurveView(this).apply {
             curve = toneCurve
             onChange = { c, done ->
@@ -2351,7 +2405,8 @@ class MainActivity : AppCompatActivity() {
         }
         fun button(t: String, click: () -> Unit) = TextView(this).apply {
             text = t; textSize = 14f; setTextColor(0xFFFFFFFF.toInt())
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            minHeight = dp(44); gravity = Gravity.CENTER
             background = ContextCompat.getDrawable(context, R.drawable.bg_chip)
             setOnClickListener { click() }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -2371,8 +2426,10 @@ class MainActivity : AppCompatActivity() {
             addView(button("Straight") { editor.curve = ToneCurve.Curve.STRAIGHT; setToneCurve(ToneCurve.Curve.STRAIGHT, true) })
             addView(button("Done") { closeCurveEditor() })
         }
-        // As big as the screen allows (Darath: easier to control by touch).
-        val size = minOf(resources.displayMetrics.widthPixels - dp(24), resources.displayMetrics.heightPixels / 2)
+        // As big as the room between the top bar and the mode strip allows (Darath: easier to control by touch).
+        val stripTop = findViewById<View>(R.id.modeStrip).top.takeIf { it > 0 } ?: (root.height * 3 / 4)
+        val room = stripTop - findViewById<View>(R.id.topBar).bottom - dp(8) - dp(150) // title, hint, buttons
+        val size = minOf(root.width - root.paddingLeft - root.paddingRight - dp(24), room).coerceAtLeast(dp(200))
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(12), dp(4), dp(12))
@@ -2384,10 +2441,14 @@ class MainActivity : AppCompatActivity() {
             addView(buttons)
             elevation = dp(12).toFloat()
         }
-        root.addView(card, android.widget.FrameLayout.LayoutParams(
+        root.addView(card, ConstraintLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
-        ).apply { bottomMargin = dp(16) })
+        ).apply {
+            startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+            endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+            bottomToTop = R.id.modeStrip
+            bottomMargin = dp(4)
+        })
         curvePanel = card
     }
 
@@ -2452,6 +2513,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        // A self-timer left running would fire with the camera closed.
+        if (timerJob?.isActive == true) { timerJob?.cancel(); countdown.visibility = View.GONE }
         ShotProcessing.onChange = null
         motionJob?.cancel(); motionJob = null
         sensorManager?.unregisterListener(levelListener)
@@ -2645,6 +2708,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupWhiteBalance() {
         wbMode = prefs.getInt("wb", CameraMetadata.CONTROL_AWB_MODE_AUTO)
         btnWb.text = wbLabel(wbMode)
+        btnWb.setTextColor(getColor(if (wbMode == CameraMetadata.CONTROL_AWB_MODE_AUTO) R.color.fg else R.color.accent))
         btnWb.setOnClickListener {
             if (wbPicker.visibility == View.VISIBLE) { wbPicker.visibility = View.GONE; return@setOnClickListener }
             buildWbPicker()
@@ -2669,7 +2733,8 @@ class MainActivity : AppCompatActivity() {
                 text = label
                 textSize = 14f
                 gravity = Gravity.CENTER
-                setPadding(dp(12), dp(6), dp(12), dp(6))
+                minHeight = dp(40); minWidth = dp(44)
+                setPadding(dp(10), dp(6), dp(10), dp(6))
                 setTextColor(if (selected) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
                 background = if (selected)
                     ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_chip_selected) else null
@@ -2688,7 +2753,8 @@ class MainActivity : AppCompatActivity() {
     // ---------------------------------------------------------------- resolution
 
     /** 0 = standard (12 MP), 1 = middle (about 25 MP, 4 frames), 2 = maximum (50 MP). */
-    private fun resLevel(): Int = prefs.getInt("resLevel", if (prefs.getBoolean("hiRes", true)) 2 else 0)
+    /** New installs start at 12 MP: the quick RAW stack is the fast, people-friendly default (25/50 MP hold for longer). */
+    private fun resLevel(): Int = prefs.getInt("resLevel", if (prefs.getBoolean("hiRes", false)) 2 else 0)
     private fun hiResWanted() = resLevel() > 0
     private fun midRes() = resLevel() == 1
 
@@ -2726,10 +2792,12 @@ class MainActivity : AppCompatActivity() {
     private fun updateHdrButton() {
         btnRich.visibility = if (mode == Mode.PHOTO) View.VISIBLE else View.GONE
         btnRich.alpha = if (richOn()) 1f else 0.45f
+        btnRich.setTextColor(getColor(if (richOn()) R.color.accent else R.color.fg))
         btnRich.paintFlags = if (richOn()) btnRich.paintFlags and android.graphics.Paint.STRIKE_THRU_TEXT_FLAG.inv()
             else btnRich.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
         btnHdr.visibility = if (mode == Mode.NIGHT && !nightUsesExtension) View.VISIBLE else View.GONE
         btnHdr.alpha = if (nightHdr()) 1f else 0.45f
+        btnHdr.setTextColor(getColor(if (nightHdr()) R.color.accent else R.color.fg))
         btnHdr.paintFlags = if (nightHdr()) btnHdr.paintFlags and android.graphics.Paint.STRIKE_THRU_TEXT_FLAG.inv()
             else btnHdr.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
     }
