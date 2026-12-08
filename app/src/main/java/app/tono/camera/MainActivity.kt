@@ -181,6 +181,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashNote.install(applicationContext)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
         bindViews()
@@ -215,6 +216,7 @@ class MainActivity : AppCompatActivity() {
         setupBottom()
         setupOrientation()
         setupUpdates()
+        showLastCrash()
         setupWhiteBalance()
         setupResolution()
         sensorManager = getSystemService(android.hardware.SensorManager::class.java)
@@ -1663,7 +1665,7 @@ class MainActivity : AppCompatActivity() {
                         val dev = RawStackDeveloper.develop(mosaic, softHighlights = false, chroma = !big)
                         progress(0.9f)
                         SuperRes.sharpen(dev, Tuning.superRes.rawSharpenAmount)
-                        ToneCurve.applyBitmap(dev, photoToneLut())
+                        ToneCurve.applyBitmap(dev, photoToneLut(), Tuning.night.rawChroma)
                         merged = dev
                         stackStatus = "RAW super-res ${dev.width}x${dev.height} from ${dngs.size} frames"
                     } catch (t: Throwable) {
@@ -1778,7 +1780,9 @@ class MainActivity : AppCompatActivity() {
                 val start = android.os.SystemClock.elapsedRealtime()
                 // When even the longest steady exposure needs some gain, merge more frames so it stays clean.
                 val extra = manualNight?.let { (_, iso) -> lowIsoBase?.let { base -> when { iso > 8 * base -> 3; iso > 4 * base -> 2; iso > 2 * base -> 1; else -> 0 } } } ?: 0
-                val maxFrames = when { photo && !rich -> Tuning.night.photoFrames + extra; rich -> NightMerge.RICH_FRAMES + extra; else -> NightMerge.MAX_FRAMES }
+                // A zoomed lens style uses only the middle of each frame, so it gets more frames to stay clean.
+                val zoomExtra = if (rawCrop > 1.3f) Tuning.night.zoomExtraFrames else 0
+                val maxFrames = when { photo && !rich -> Tuning.night.photoFrames + extra + zoomExtra; rich -> NightMerge.RICH_FRAMES + extra; else -> NightMerge.MAX_FRAMES }
                 if (quick && useRaw && Tuning.night.burst) {
                     // Photo and Rich: ask for every frame at once. The camera queues them and takes
                     // them back to back while earlier ones are still being written, so the whole
@@ -1847,7 +1851,11 @@ class MainActivity : AppCompatActivity() {
                         dngs.forEach { it.delete() }
                         var developed = RawStackDeveloper.develop(merged, softHighlights = !quick)
                         rotation = RawStackDeveloper.turnOf(merged)
-                        if (rawCrop > 1.05f) developed = cropToZoom(developed, rawCrop)
+                        // Crop now, enlarge after the finishing: denoise, pop and sharpening must see the
+                        // real pixels. Enlarged first, the noise looked smooth to them, so it was sharpened
+                        // into grain and the colour blotches grew into a pattern (Darath, 2026-12-08).
+                        val fullW = developed.width; val fullH = developed.height
+                        if (rawCrop > 1.05f) developed = cropOnly(developed, rawCrop)
                         progress(0.7f)
                         val micro = Tuning.night.pop // every shot, Night too (cored by the noise left)
                         // Fusion lifts shadows; the stronger the curve, the less of it (Darath: moody, not washed out).
@@ -1855,6 +1863,7 @@ class MainActivity : AppCompatActivity() {
                         // S-curve on plain shots; a lens style brings its own rendering.
                         val curve = if (photo && !rich) photoToneLut() else null
                         stacked = NightMerge.finishBitmap(developed, eff, hdr, rich, micro, fusion, neural = !quick, toneLut = curve) { p -> progress(0.7f + 0.3f * p) }
+                        if (stacked.width != fullW) stacked = enlarge(stacked, fullW, fullH)
                         stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)" +
                             (if (rawCrop > 1.05f) ", cropped ${"%.2f".format(rawCrop)}x to the zoom" else "") +
                             (if (lensShot != null) ", ${lensShot.style.label}" else "")
@@ -1894,17 +1903,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Centre crop of a full-field RAW develop to the zoom the viewfinder showed, scaled back to the
-     * frame's size so a 12 MP photo stays 12 MP (the phone's own JPEG zoom does the same).
-     */
-    private fun cropToZoom(full: android.graphics.Bitmap, crop: Float): android.graphics.Bitmap {
+    /** Centre crop of a full-field RAW develop to the zoom the viewfinder showed (no enlarging). */
+    private fun cropOnly(full: android.graphics.Bitmap, crop: Float): android.graphics.Bitmap {
         val cw = (full.width / crop).roundToInt().coerceIn(16, full.width)
         val ch = (full.height / crop).roundToInt().coerceIn(16, full.height)
         val cut = android.graphics.Bitmap.createBitmap(full, (full.width - cw) / 2, (full.height - ch) / 2, cw, ch)
-        val out = android.graphics.Bitmap.createScaledBitmap(cut, full.width, full.height, true)
-        if (cut !== full && cut !== out) cut.recycle()
-        if (out !== full) full.recycle()
+        if (cut !== full) full.recycle()
+        return cut
+    }
+
+    /** Back to the frame's size so a 12 MP photo stays 12 MP; smooth enlarging, after all the finishing. */
+    private fun enlarge(bmp: android.graphics.Bitmap, w: Int, h: Int): android.graphics.Bitmap {
+        val out = android.graphics.Bitmap.createScaledBitmap(bmp, w, h, true)
+        if (out !== bmp) bmp.recycle()
         return out
     }
 
@@ -2213,14 +2224,12 @@ class MainActivity : AppCompatActivity() {
         toneLut = toneCurve.lut()
     }
 
-    private var curvePreviewAt = 0L
     private fun setToneCurve(c: ToneCurve.Curve, save: Boolean) {
         toneCurve = c
         toneLut = c.lut()
         if (save) prefs.edit().putString("toneCurve", c.encode()).apply()
-        // While dragging, refresh the viewfinder a few times a second (each refresh builds a colour cube).
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (save || now - curvePreviewAt > 250) { curvePreviewAt = now; applyLookToPreview() }
+        // The viewfinder updates when the finger lifts (each update builds a new colour cube for the GPU).
+        if (save) applyLookToPreview()
     }
 
     /** The curve for a Photo shot, or null when it is a straight line. */
@@ -2255,7 +2264,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dp(6))
         }
         val hint = TextView(this).apply {
-            text = "Drag points. Tap the line to add one; drag a point off the box to remove it. Used for every photo until you change it (not film recipes)."
+            text = "Drag a dot to move it. Double-tap the line to add a dot; double-tap a dot to remove it. Used for every photo until you change it (not film recipes)."
             textSize = 11f; setTextColor(0xB3FFFFFF.toInt()); setPadding(0, dp(6), 0, dp(8))
         }
         val buttons = LinearLayout(this).apply {
@@ -2264,10 +2273,11 @@ class MainActivity : AppCompatActivity() {
             addView(button("Straight") { editor.curve = ToneCurve.Curve.STRAIGHT; setToneCurve(ToneCurve.Curve.STRAIGHT, true) })
             addView(button("Done") { closeCurveEditor() })
         }
-        val size = minOf(resources.displayMetrics.widthPixels - dp(64), dp(300))
+        // As big as the screen allows (Darath: easier to control by touch).
+        val size = minOf(resources.displayMetrics.widthPixels - dp(24), resources.displayMetrics.heightPixels / 2)
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(dp(4), dp(12), dp(4), dp(12))
             setBackgroundColor(0xD9000000.toInt())
             isClickable = true
             addView(title)
@@ -2279,7 +2289,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(card, android.widget.FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
-        ).apply { bottomMargin = dp(24) })
+        ).apply { bottomMargin = dp(16) })
         curvePanel = card
     }
 
@@ -2299,6 +2309,21 @@ class MainActivity : AppCompatActivity() {
             more.animate().rotation(if (open) 180f else 0f).setDuration(180).start()
             if (open) lookPicker.visibility = View.GONE
         }
+    }
+
+    /** If Tono closed unexpectedly last time, show what happened so Darath can send it to us. */
+    private fun showLastCrash() {
+        val text = CrashNote.takeLast(this) ?: return
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Tono closed unexpectedly last time")
+            .setMessage("Copy this and send it over so it can be fixed:\n\n" + text.take(1500))
+            .setPositiveButton("Copy") { _, _ ->
+                val cm = getSystemService(android.content.ClipboardManager::class.java)
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("Tono crash", text))
+                Toast.makeText(applicationContext, "Copied", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun setupUpdates() {

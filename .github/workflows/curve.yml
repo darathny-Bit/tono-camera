@@ -1,0 +1,53 @@
+name: Curves editor on an emulator
+
+on:
+  push:
+    branches: [claude/project-thread-jaqv53]
+  workflow_dispatch:
+
+jobs:
+  curve:
+    name: Curves editor touch test (emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build app and tests
+        run: ./gradlew --no-daemon :app:assembleRelease :app:assembleReleaseAndroidTest
+      - name: Run test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
+          disable-animations: true
+          script: |
+            adb install -r -g app/build/outputs/apk/release/*.apk
+            adb install -r -g app/build/outputs/apk/androidTest/release/*.apk
+            adb logcat -c
+            adb shell am instrument -w -r -e class qa.ui.CurveEditorTest app.tono.camera.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.txt
+            adb logcat -d -b crash > crash.txt || true
+            adb logcat -d -s AndroidRuntime:E TonoCurve:E Tono:E > errors.txt || true
+            cat crash.txt errors.txt | head -120
+            ! grep -qE "FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed" instrument.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: curve-test
+          path: |
+            instrument.txt
+            crash.txt
+            errors.txt
