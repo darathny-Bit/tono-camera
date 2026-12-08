@@ -32,7 +32,23 @@ class RawImage(
     val orientation: Int,
     val gainMaps: List<GainMap>,
     val warp: Warp?,
+    /** Exposure of the frame, when the DNG says (seconds, ISO, f-number): how bright the scene really is. */
+    val exposureTime: Double? = null,
+    val iso: Double? = null,
+    val fNumber: Double? = null,
 ) {
+    /**
+     * Scene brightness as EV at ISO 100 for a mid-grey of [meanLinear] (geometric mean of the
+     * linear picture, 1 = sensor white): about 12 for daylight, 7 for a lit room, 0 for a dark room.
+     */
+    fun sceneEv(meanLinear: Double): Double? {
+        val t = exposureTime?.takeIf { it > 0 } ?: return null
+        val s = iso?.takeIf { it > 0 } ?: return null
+        val n = fNumber?.takeIf { it > 0 } ?: 1.7
+        if (meanLinear <= 0) return null
+        return kotlin.math.ln(n * n / t * 100.0 / s * meanLinear / 0.12) / kotlin.math.ln(2.0)
+    }
+
     fun colourAt(x: Int, y: Int) = cfa[((y and 1) shl 1) or (x and 1)]
 
     /** Lens shading gain for one Bayer position, as a coarse grid over the image. */
@@ -82,6 +98,9 @@ object DngReader {
     private const val TILE_LENGTH = 323
     private const val TILE_OFFSETS = 324
     private const val SUB_IFDS = 330
+    private const val EXPOSURE_TIME = 33434
+    private const val F_NUMBER = 33437
+    private const val ISO = 34855
     private const val CFA_DIM = 33421
     private const val CFA_PATTERN = 33422
     private const val BLACK_DIM = 50713
@@ -204,6 +223,7 @@ object DngReader {
             baselineExposure = num(BASELINE_EXPOSURE)?.get(0) ?: 0.0,
             orientation = tags[ORIENTATION]?.let { ints(b, it)[0].toInt() } ?: 1,
             gainMaps = gainMaps, warp = warp,
+            exposureTime = num(EXPOSURE_TIME)?.get(0), iso = num(ISO)?.get(0), fNumber = num(F_NUMBER)?.get(0),
         )
     }
 

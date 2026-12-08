@@ -12,6 +12,18 @@ object Tuning {
     /** RAW develop: even out the two green pixel kinds before the demosaic (no 2-pixel grid on smooth areas). */
     @Volatile var greenMatch = true
 
+    /** Fix hot and stuck pixels in the raw before the demosaic. */
+    @Volatile var hotPixels = true
+
+    /**
+     * Dark scenes stay dark: below a scene brightness of [darkEv] (EV at ISO 100, a lit room), each
+     * stop darker is shown [darkSlope] of a stop darker than the usual mid-grey, at most [darkMaxStops].
+     * The Pixel shows a room at EV -1 at about 1/40 of mid-grey; this gives about 1/20.
+     */
+    @Volatile var darkEv = 6.0
+    @Volatile var darkSlope = 0.6
+    @Volatile var darkMaxStops = 4.5f
+
     /**
      * RAW black point: flare and haze (shooting toward the light) lift the darkest tones and wash a
      * picture out. The darkest [blackQuantile] of the scene is pulled [blackShare] of the way to black,
@@ -109,6 +121,11 @@ data class NightParams(
     val skinWarmth: Float = 2f,
     /** Noise assumed for the pop where no merge measured it (0..255 units): one frame, and 25/50 MP merges. */
     val popSigmaSingle: Float = 3f,
+    /**
+     * Flash frames are denoised first, but they are single frames, often at ISO 2000+ in a dark room
+     * (Darath, 2026-12-08: grainy): the pop is cored harder so it doesn't bring the grain back.
+     */
+    val popSigmaFlash: Float = 5f,
     val popSigmaHiRes: Float = 2f,
     /**
      * Exposure-fusion local tone mapping strength (0 = off). HDR toggle uses its own stronger map.

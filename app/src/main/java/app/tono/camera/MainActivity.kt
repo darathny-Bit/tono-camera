@@ -1479,9 +1479,9 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val (uri, thumb) = PhotoDeveloper.developAndSave(
                         applicationContext, bytes, rot, mirror, chosenLook, lensShot, flash = true,
-                        popSigma = Tuning.night.popSigmaSingle,
+                        popSigma = Tuning.night.popSigmaFlash, denoise = true,
                     )
-                    flashStatus = "single flash frame, auto exposure + flash tone (last photo)"
+                    flashStatus = "single flash frame, auto exposure, denoised + flash tone (last photo)"
                     lensDepthWarning(lensShot)
                     CaptureTimings.saved(shot, uri)
                     lastUri = uri

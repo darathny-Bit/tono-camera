@@ -27,6 +27,8 @@ jobs:
         run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.tone.*'
       - name: Red, skin and black point tests
         run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.colourdepth.*'
+      - name: Dark scene and hot pixel tests
+        run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.dark.*'
       - name: Show report
         if: always()
         run: cat app/build/reports/colour/colour-report.md >> "$GITHUB_STEP_SUMMARY" || echo "No colour report" >> "$GITHUB_STEP_SUMMARY"
