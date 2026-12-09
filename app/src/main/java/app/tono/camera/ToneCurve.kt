@@ -124,7 +124,11 @@ object ToneCurve {
         val l = 0.299 * r + 0.587 * g + 0.114 * b
         val l2 = if (lut == null) l else interp(lut, l.toFloat()).toDouble()
         if (l <= 0.002) { out[0] = l2; out[1] = l2; out[2] = l2; return }
-        val f = chromaFactor(l.toFloat(), l2.toFloat()).toDouble() * chroma
+        // RAW colour boost, eased to below 1 on near-neutrals (see ColourDepth.neutralAwareGain).
+        val k = if (chroma == 1f) 1.0 else ColourDepth.neutralAwareGain(
+            (l * 255).toFloat(), (255 * kotlin.math.hypot(b - l, r - l)).toFloat(), chroma,
+        ).toDouble()
+        val f = chromaFactor(l.toFloat(), l2.toFloat()).toDouble() * k
         out[0] = (l2 + (r - l) * f).coerceIn(0.0, 1.0)
         out[1] = (l2 + (g - l) * f).coerceIn(0.0, 1.0)
         out[2] = (l2 + (b - l) * f).coerceIn(0.0, 1.0)

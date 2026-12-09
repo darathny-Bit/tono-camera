@@ -64,7 +64,8 @@ data class Look(
             // Curve on OKLab lightness: true blacks, highlights rolled off below paper white.
             darkGreenShiftDeg = -12.0,
             contrast = 5.5, pivot = 0.51, black = 0.02, white = 0.93,
-            shadowTint = -0.003 to -0.004, highlightTint = 0.004 to 0.016,
+            // Shadows cool but not green, highlights only faintly warm (2026-12-08: walls looked yellow-green).
+            shadowTint = 0.0 to -0.003, highlightTint = 0.003 to 0.011,
         )
 
         /** Vivid: richer colour and punch, deep shadows, warm but cleaner highlights. */
@@ -82,7 +83,7 @@ data class Look(
                 HueBand(330.0, 35.0, 1.0, 0.0, 1.0),
             ),
             contrast = 5.0, pivot = 0.5649, black = 0.06, white = 0.97,
-            shadowTint = -0.004 to -0.006, highlightTint = 0.003 to 0.012,
+            shadowTint = 0.0 to -0.003, highlightTint = 0.002 to 0.007,
         )
 
         /** Black and white with a slight red-filter response and deep contrast. */

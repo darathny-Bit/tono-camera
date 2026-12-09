@@ -112,6 +112,15 @@ data class NightParams(
      */
     val rawChroma: Float = 1.22f,
     /**
+     * Near-neutral colours (walls, greys, whites) don't get [rawChroma]: a slight white-balance cast
+     * there was being amplified into a yellow-green tint (Darath, 2026-12-08, bathroom on Vivid).
+     * Below a relative chroma of [neutralLo] (chroma / brightness) the colour is scaled by
+     * [neutralKeep] instead, easing the cast; above [neutralHi] the full boost applies.
+     */
+    val neutralKeep: Float = 0.7f,
+    val neutralLo: Float = 0.04f,
+    val neutralHi: Float = 0.13f,
+    /**
      * Hue-selective colour on RAW photos (ColourDepth). Darath, 2026-12-08: hues are right, but reds
      * lack depth and skin looks pale. Reds: darker by up to [redDepth], richer by [redChroma].
      * Skin: richer by [skinChroma], warmer by [skinWarmth] (0..255 colour-difference units).
