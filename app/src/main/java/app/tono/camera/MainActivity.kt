@@ -1904,6 +1904,7 @@ class MainActivity : AppCompatActivity() {
                 stackLock.lock()
                 CaptureTimings.stage(shot, "queue", android.os.SystemClock.elapsedRealtime() - queuedAt)
                 var stacked: android.graphics.Bitmap? = null
+                var early: kotlinx.coroutines.Deferred<LensRenderer.DepthMap?>? = null
                 try {
                 if (useRaw) {
                     try {
@@ -1920,6 +1921,11 @@ class MainActivity : AppCompatActivity() {
                         // into grain and the colour blotches grew into a pattern (Darath, 2026-12-08).
                         val fullW = developed.width; val fullH = developed.height
                         if (rawCrop > 1.05f) developed = withContext(Dispatchers.Default) { cropOnly(developed, rawCrop) }
+                        // Lens shots: the depth model runs while the stack is finishing (the finish doesn't move anything).
+                        if (lensShot != null) early = try {
+                            val d = developed
+                            withContext(Dispatchers.Default) { PhotoDeveloper.earlyDepth(applicationContext, d, frames[0], rotation, mirror) }
+                        } catch (t: Throwable) { Log.w(TAG, "Early depth not started", t); null }
                         progress(0.7f)
                         val micro = Tuning.night.pop // every shot, Night too (cored by the noise left)
                         // Fusion lifts shadows; the stronger the curve, the less of it (Darath: moody, not washed out).
@@ -1933,6 +1939,7 @@ class MainActivity : AppCompatActivity() {
                             (if (rawCrop > 1.05f) ", cropped ${"%.2f".format(rawCrop)}x to the zoom" else "") +
                             (if (lensShot != null) ", ${lensShot.style.label}" else "")
                     } catch (t: Throwable) {
+                        early?.cancel(); early = null
                         Log.e(TAG, "RAW merge failed, merging the JPEGs instead", t)
                         stackStatus = "RAW merge failed (${t.javaClass.simpleName}: ${t.message}); used JPEGs"
                         rotation = 0
@@ -1949,7 +1956,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 val saveStart = android.os.SystemClock.elapsedRealtime()
                 val (uri, thumb) = PhotoDeveloper.developStackedAndSave(
-                    applicationContext, stacked!!, frames[0], rotation, mirror, chosenLook, lensShot
+                    applicationContext, stacked!!, frames[0], rotation, mirror, chosenLook, lensShot, early = early
                 )
                 CaptureTimings.stage(shot, "look+lens+save", android.os.SystemClock.elapsedRealtime() - saveStart)
                 CaptureTimings.saved(shot, uri)
