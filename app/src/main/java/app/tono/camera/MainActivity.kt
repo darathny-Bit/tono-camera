@@ -2957,7 +2957,9 @@ class MainActivity : AppCompatActivity() {
                     "\nNeural denoise: ${NeuralDenoise.status}" +
                     "\nAuto colour (last photo): ${PhotoDeveloper.lastAutoWeights}" +
                     "\nFull sensor: $maxResReport" +
-                    "\nLens depth: ${DepthEstimator.status}\nLast lens photo: ${PhotoDeveloper.lastLensNote}"
+                    "\nLens depth: ${DepthEstimator.status}" +
+                    (if (DepthEstimator.accelReport.isNotEmpty()) "\nDepth speed check: ${DepthEstimator.accelReport}" else "") +
+                    "\nLast photo time: ${CaptureTimings.lastSummary}\nLast lens photo: ${PhotoDeveloper.lastLensNote}"
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(R.string.updates_title)
             .setMessage(

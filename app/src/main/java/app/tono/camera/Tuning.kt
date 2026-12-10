@@ -13,6 +13,12 @@ object Tuning {
     /** RAW develop: even out the two green pixel kinds before the demosaic (no 2-pixel grid on smooth areas). */
     @Volatile var greenMatch = true
 
+    /**
+     * Run the depth model on the Tensor TPU (NNAPI) or GPU when either matches the CPU's depth map
+     * and is faster (checked once per app version). False keeps it on the CPU.
+     */
+    @Volatile var depthAccelerated = true
+
     /** Fix hot and stuck pixels in the raw before the demosaic. */
     @Volatile var hotPixels = true
 

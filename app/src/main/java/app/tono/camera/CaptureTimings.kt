@@ -40,13 +40,26 @@ object CaptureTimings {
     fun saved(shot: Shot, uri: Uri) {
         val now = SystemClock.elapsedRealtime()
         Log.i(TAG, "saved id=${shot.id} t=$now dt=${now - shot.shutterMs} uri=$uri")
+        val st = synchronized(stages) { stages.remove(shot.id)?.toString() }
+        lastSummary = "${now - shot.shutterMs} ms shutter to saved" + (st?.let { " ($it)" } ?: "")
         listener?.onSaved(shot.id, now, uri)
     }
 
     /** One processing stage of a shot took [ms] (for finding where the time goes). */
     fun stage(shot: Shot, name: String, ms: Long) {
         Log.i(TAG, "stage id=${shot.id} $name=${ms}ms")
+        synchronized(stages) {
+            val sb = stages.getOrPut(shot.id) { StringBuilder() }
+            if (sb.isNotEmpty()) sb.append(", ")
+            sb.append("$name ${ms} ms")
+        }
     }
+
+    private val stages = HashMap<Long, StringBuilder>()
+
+    /** The last saved shot: shutter to saved, and its stages (info screen). */
+    @Volatile var lastSummary = "no photo yet"
+        private set
 
     fun previewFrame(timestampNs: Long) {
         listener?.onPreviewFrame(timestampNs)
