@@ -31,6 +31,8 @@ jobs:
         run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.dark.*'
       - name: Flash and no-flash fusion tests
         run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.flashfusion.*'
+      - name: Colour adjustment tests
+        run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.adjust.*'
       - name: Show report
         if: always()
         run: cat app/build/reports/colour/colour-report.md >> "$GITHUB_STEP_SUMMARY" || echo "No colour report" >> "$GITHUB_STEP_SUMMARY"
