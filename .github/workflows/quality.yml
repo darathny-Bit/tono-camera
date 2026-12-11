@@ -37,9 +37,13 @@ jobs:
         run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.superres.*'
       - name: Highlight recovery tests
         run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.highlights.*'
+      - name: Pixel-grid check on every processing path
+        run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.pattern.*'
       - name: Show report
         if: always()
-        run: cat app/build/reports/colour/colour-report.md >> "$GITHUB_STEP_SUMMARY" || echo "No colour report" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          cat app/build/reports/colour/colour-report.md >> "$GITHUB_STEP_SUMMARY" || echo "No colour report" >> "$GITHUB_STEP_SUMMARY"
+          cat app/build/reports/pattern/pattern-matrix.md >> "$GITHUB_STEP_SUMMARY" || echo "No pattern report" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -20,6 +20,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import app.tono.camera.CaptureTimings
 import app.tono.camera.MainActivity
+import app.tono.camera.PatternCheck
 import app.tono.camera.R
 import app.tono.camera.ShotProcessing
 import app.tono.camera.Updater
@@ -172,10 +173,39 @@ class EndToEndTest {
         val mean = sum / n; val sd = sqrt((sq / n - mean * mean).coerceAtLeast(0.0))
         File(outDir, "photo-$name.jpg").outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
         bmp.recycle()
+        val grid = gridCheck(name, uri, w, h)
         assertTrue("$name: photo is black or white (mean $mean)", mean in 6.0..249.0)
         assertTrue("$name: photo is flat (sd $sd)", sd > 2.0)
         val mp = w.toLong() * h / 1_000_000.0
-        return "%dx%d (%.1f MP), mean %.0f, sd %.0f, RGB %.0f/%.0f/%.0f".format(w, h, mp, mean, sd, sr / n, sg / n, sb / n)
+        return "%dx%d (%.1f MP), mean %.0f, sd %.0f, RGB %.0f/%.0f/%.0f; %s".format(w, h, mp, mean, sd, sr / n, sg / n, sb / n, grid)
+    }
+
+    /**
+     * Darath, 2026-12-12: "every single feature" must be free of the pixel grid. Every saved photo
+     * of every scenario is checked at full resolution (the middle of the frame, up to 2048 px a
+     * side, so 50 MP fits in memory) with [PatternCheck]; a 512-px full-resolution crop is kept.
+     */
+    private fun gridCheck(name: String, uri: Uri, w: Int, h: Int): PatternCheck.Result {
+        val cw = minOf(w, 2048); val ch = minOf(h, 2048)
+        val rect = Rect((w - cw) / 2, (h - ch) / 2, (w - cw) / 2 + cw, (h - ch) / 2 + ch)
+        val crop = ctx.contentResolver.openInputStream(uri)!!.use {
+            @Suppress("DEPRECATION")
+            android.graphics.BitmapRegionDecoder.newInstance(it, false)!!.decodeRegion(rect, BitmapFactory.Options())
+        }
+        val px = IntArray(crop.width * crop.height).also { crop.getPixels(it, 0, crop.width, 0, 0, crop.width, crop.height) }
+        val r = PatternCheck.measure(px, crop.width, crop.height)
+        val s = minOf(512, crop.width, crop.height)
+        Bitmap.createBitmap(crop, (crop.width - s) / 2, (crop.height - s) / 2, s, s).let { c ->
+            File(outDir, "crop-$name.png").outputStream().use { c.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            if (c !== crop) c.recycle()
+        }
+        crop.recycle()
+        Log.i("TonoE2E", "$name: $r")
+        if (!r.clean) {
+            record("$name-grid", "FAIL", r.toString())
+            throw AssertionError("$name: pixel grid in the saved photo: $r")
+        }
+        return r
     }
 
     private fun pixels(uri: Uri): Long {
@@ -282,6 +312,26 @@ class EndToEndTest {
         // Emulator: the depth model alone takes about 290 s on its 2 CPU cores, after a 150 s super-res merge.
         scenarioShot("lens-nocturne50-50mp", timeoutMs = 600_000)
         close()
+    }
+
+    /**
+     * Darath, 2026-12-12: the pixel grid came from 25 MP with a lens style (its crop builds the 2x
+     * super-res grid). Every lens style and the plain aperture ring at 25 and 50 MP; each saved photo
+     * goes through the full-resolution grid check in [inspect].
+     */
+    @Test fun a21_gridEveryLensAndResolution() {
+        val cases = listOf(
+            Triple("lumen28", "1.4", 1), Triple("nocturne50", "1.2", 1), Triple("plain", "2.0", 1),
+            Triple("lumen28", "1.4", 2), Triple("plain", "2.0", 2),
+        )
+        for ((lens, f, res) in cases) {
+            launch { e ->
+                e.putInt("resLevel", res).putString("aperture_$lens", f)
+                if (lens == "plain") e.remove("lens") else e.putString("lens", lens)
+            }
+            scenarioShot("grid-$lens-f$f-${if (res == 1) "25" else "50"}mp", timeoutMs = 700_000)
+            close()
+        }
     }
 
     @Test fun a08_lensBarAndRing() {
