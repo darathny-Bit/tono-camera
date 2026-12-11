@@ -47,7 +47,35 @@ object Tuning {
     @Volatile var blackMax = 0.02f
     /** Photo: follow faces in the viewfinder for focus and exposure, and keep them sharp in lens styles. */
     @Volatile var faceTracking = true
+    /** Highlight recovery for backlit Photo shots (RAW 12 MP stack and 25/50 MP). */
+    @Volatile var highlights = HighlightParams()
 }
+
+/**
+ * Darath, 2026-12-12 (backlit room): the Pixel keeps the whole window view but looks flat; Tono
+ * kept the mood but blew the window out. Wanted: in between. When the viewfinder shows a clipped
+ * area, RAW photo frames are shot darker (the merge cleans the shadows that get lifted back), and
+ * the developer rolls highlights off over the scene's real range. Shadows and contrast stay.
+ */
+data class HighlightParams(
+    val enabled: Boolean = true,
+    /** Viewfinder luma (0..255) counted as clipped. */
+    val clipLuma: Float = 245f,
+    /** Clipped share of the viewfinder where holding starts. */
+    val minShare: Float = 0.002f,
+    /** Stops darker at [minShare], plus [stopsPerDoubling] for every doubling of the share, up to [maxStops]. */
+    val baseStops: Double = 0.5,
+    val stopsPerDoubling: Double = 0.3,
+    val maxStops: Double = 1.5,
+    /** Extra frames for the 12 MP stack while holding, to clean the lifted shadows. */
+    val extraFrames: Int = 2,
+    /** Display-linear level where the highlight roll-off starts while holding (sRGB about 180); mid-tones below it are untouched. */
+    val knee: Double = 0.45,
+    /** The developer maps this quantile of the scene to white (above it clips). */
+    val rangeQuantile: Double = 0.998,
+    val minRange: Double = 1.2,
+    val maxRange: Double = 6.0,
+)
 
 data class NightParams(
     // Capture

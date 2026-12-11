@@ -38,6 +38,14 @@ class RawDeveloper(
     private val darkMaxStops: Float = Tuning.darkMaxStops,
     /** The brightness slider (exposure compensation) in stops, on top of the automatic target. */
     private val evBias: Double = 0.0,
+    /**
+     * Highlight recovery: roll highlights off over the range the scene really reaches (its
+     * brightest [Tuning.highlights] quantile maps to white) instead of the fixed shoulder, so a
+     * window shot darker on purpose keeps its sky and roofs. Mid-tones and shadows are unchanged.
+     */
+    private val holdHighlights: Boolean = false,
+    /** Colour clean-up blur radius in Bayer blocks. */
+    private val chromaRadius: Int = 2,
 ) {
     private val w = raw.width
     private val h = raw.height
@@ -58,6 +66,8 @@ class RawDeveloper(
     var sceneEv: Double? = null; private set
     /** Display-linear level taken as black (0 = none). */
     var black = 0.0; private set
+    /** With [holdHighlights]: the display-linear level that becomes white (0 = the fixed shoulder). */
+    var highlightRange = 0.0; private set
 
     private val cw = (w + 1) / 2
     private val ch = (h + 1) / 2
@@ -75,11 +85,13 @@ class RawDeveloper(
         redX = ri and 1; redY = ri shr 1
         // Highlight shoulder: display-linear values above k roll off toward 1.0. A lower knee keeps
         // detail in brighter highlights: DR100 is nearly clipped at ~1.6x white, DR400 holds ~3-4x.
-        shoulderK = when (recipe.dynamicRange) {
+        val k = when (recipe.dynamicRange) {
             FilmRecipe.DynamicRange.DR100 -> 0.8
             FilmRecipe.DynamicRange.DR200 -> 0.6
             FilmRecipe.DynamicRange.DR400 -> 0.4
         }
+        // Holding a window: start the roll-off a little lower, so its range gets room to show.
+        shoulderK = if (holdHighlights) minOf(k, Tuning.highlights.knee) else k
     }
 
     fun prepare() {
@@ -425,7 +437,7 @@ class RawDeveloper(
                 cb[by * cw + bx] = rgb[2] - yv
             }
         }
-        repeat(2) { boxBlur(cr, cw, ch, 2); boxBlur(cb, cw, ch, 2) }
+        repeat(2) { boxBlur(cr, cw, ch, chromaRadius); boxBlur(cb, cw, ch, chromaRadius) }
     }
 
     private fun boxBlur(a: FloatArray, bw: Int, bh: Int, r: Int) {
@@ -465,6 +477,15 @@ class RawDeveloper(
     fun shoulder(v: Double): Double {
         if (v <= shoulderK) return v
         val r = 1 - shoulderK
+        val range = highlightRange
+        if (range > 1.0) {
+            // Extended Reinhard on what lies above the knee: slope 1 at the knee (no kink), and
+            // exactly white at [range]; brighter than that is clipped.
+            if (v >= range) return 1.0
+            val x = (v - shoulderK) / r
+            val lw = (range - shoulderK) / r
+            return shoulderK + r * x * (1 + x / (lw * lw)) / (1 + x)
+        }
         return shoulderK + r * (1 - exp(-(v - shoulderK) / r))
     }
 
@@ -502,7 +523,24 @@ class RawDeveloper(
             val mid = (lo + hi) / 2
             if (meanLog(exp(mid)) < target) lo = mid else hi = mid
         }
-        val e = exp((lo + hi) / 2)
+        var e = exp((lo + hi) / 2)
+        if (holdHighlights && samples.isNotEmpty()) {
+            // The scene's own highlight range: its brightest tones (the window) become white, and
+            // everything between the knee and there keeps its gradation. Twice, because the
+            // range changes the mean a little.
+            val hp = Tuning.highlights
+            repeat(2) {
+                val sorted = samples.map { it * e }.sorted()
+                val top = sorted[(sorted.size * hp.rangeQuantile).toInt().coerceIn(0, sorted.size - 1)]
+                highlightRange = if (top <= 1.0) 0.0 else top.coerceIn(hp.minRange, hp.maxRange)
+                lo = ln(base) - 4; hi = ln(base) + 6
+                repeat(40) {
+                    val mid = (lo + hi) / 2
+                    if (meanLog(exp(mid)) < target) lo = mid else hi = mid
+                }
+                e = exp((lo + hi) / 2)
+            }
+        }
         if (blackPoint && samples.isNotEmpty()) black = flareBlack(samples.map { it * e })
         return e
     }

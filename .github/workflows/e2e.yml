@@ -30,6 +30,7 @@ jobs:
           - { name: highres, tests: "qa.e2e.EndToEndTest#a05_resolution25and50" }
           - { name: night-lens, tests: "qa.e2e.EndToEndTest#a06_night,qa.e2e.EndToEndTest#a07_lensStylesAndAperture,qa.e2e.EndToEndTest#a08_lensBarAndRing" }
           - { name: film-flash, tests: "qa.e2e.EndToEndTest#a09_filmRecipe,qa.e2e.EndToEndTest#a10_whiteBalance,qa.e2e.EndToEndTest#a11_zoom,qa.e2e.EndToEndTest#a12_flash" }
+          - { name: grid, tests: "qa.e2e.EndToEndTest#a21_gridEveryLensAndResolution" }
           - { name: controls, tests: "qa.e2e.EndToEndTest#a13_timer,qa.e2e.EndToEndTest#a14_frontCamera,qa.e2e.EndToEndTest#a15_video,qa.e2e.EndToEndTest#a16_rapidFire,qa.e2e.EndToEndTest#a17_backgroundSaving,qa.e2e.EndToEndTest#a18_modeSwitchStress,qa.e2e.EndToEndTest#a19_updater" }
     steps:
       - uses: actions/checkout@v4
