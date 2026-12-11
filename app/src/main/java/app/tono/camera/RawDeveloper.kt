@@ -46,6 +46,13 @@ class RawDeveloper(
     private val holdHighlights: Boolean = false,
     /** Colour clean-up blur radius in Bayer blocks. */
     private val chromaRadius: Int = 2,
+    /**
+     * Never brighter than this mean log luminance: the phone's own frame of the same shot, which is
+     * what the viewfinder showed (Darath 2026-12-12: a moody room came out a stop lighter than the
+     * viewfinder, because the developer aimed every lit room at mid-grey). Includes the brightness
+     * slider already, since the phone's exposure does.
+     */
+    private val maxMeanLog: Double? = null,
 ) {
     private val w = raw.width
     private val h = raw.height
@@ -66,6 +73,8 @@ class RawDeveloper(
     var sceneEv: Double? = null; private set
     /** Display-linear level taken as black (0 = none). */
     var black = 0.0; private set
+    /** True when [maxMeanLog] made the picture darker than the developer's own choice. */
+    var viewfinderCapped = false; private set
     /** With [holdHighlights]: the display-linear level that becomes white (0 = the fixed shoulder). */
     var highlightRange = 0.0; private set
 
@@ -505,7 +514,7 @@ class RawDeveloper(
             }
             y += step
         }
-        val target = targetMeanLog ?: run {
+        val own = targetMeanLog ?: run {
             // A dark room should still look like a dark room (Darath's comparison with the Pixel,
             // 2026-12-08: Tono lifted a near-dark room to daylight brightness, so noise, casts and
             // hot pixels all came up with it). Below a lit room's brightness, every stop darker
@@ -517,6 +526,8 @@ class RawDeveloper(
             ln(0.16) - ln(2.0) * (below * Tuning.darkSlope).coerceAtMost(darkMaxStops.toDouble()) +
                 ln(2.0) * evBias.coerceIn(-3.0, 3.0)
         }
+        val target = maxMeanLog?.let { minOf(own, it) } ?: own
+        viewfinderCapped = maxMeanLog != null && maxMeanLog < own
         fun meanLog(e: Double) = samples.sumOf { ln(shoulder(it * e).coerceAtLeast(0.0) + 1e-3) } / samples.size
         var lo = ln(base) - 4; var hi = ln(base) + 6
         repeat(40) {
@@ -619,6 +630,14 @@ class RawDeveloper(
             val q = s[(s.size * Tuning.blackQuantile).toInt().coerceIn(0, s.size - 1)].coerceAtLeast(0.0)
             return (q * Tuning.blackShare).coerceAtMost(Tuning.blackMax.toDouble())
         }
+
+        /**
+         * The viewfinder's brightness for a RAW shot: the mean log luminance of the phone's own JPEG
+         * of a frame, plus [heldStops] (frames shot darker to keep the highlights; the developer
+         * brings that back). Null when the JPEG can't be read.
+         */
+        fun viewfinderMeanLog(argb: IntArray?, width: Int, height: Int, heldStops: Double = 0.0): Double? =
+            argb?.let { meanLogLuminance(it, width, height) + ln(2.0) * heldStops }
 
         /** Mean log of display-linear luminance over the centre of an sRGB ARGB image, for exposure matching. */
         fun meanLogLuminance(argb: IntArray, width: Int, height: Int): Double {

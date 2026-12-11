@@ -34,6 +34,8 @@ object Tuning {
      * The Pixel shows a room at EV -1 at about 1/40 of mid-grey; this gives about 1/20.
      */
     @Volatile var darkEv = 6.0
+    /** Photo, Rich, 25/50 MP and lens styles: the RAW develop is never lighter than the viewfinder (the phone's own frame). */
+    @Volatile var matchViewfinder = true
     @Volatile var darkSlope = 0.6
     @Volatile var darkMaxStops = 4.5f
 
