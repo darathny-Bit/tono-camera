@@ -81,4 +81,42 @@ class DepthFusionTest {
         DepthFusion.estimate(photo, w, h, grid = 0) { n++; model(it) }
         assertEquals(1, n)
     }
+
+    /**
+     * Every lens path (both lens styles, the plain aperture ring, any zoom, 12/25/50 MP, upright or
+     * sideways) goes through DepthEstimator.estimate, which hands DepthFusion an upright copy of
+     * whatever shape the shot has. Each shape must come back the right way round and drive the blur.
+     */
+    @Test fun everyPhotoShapeAndTurnWorks() {
+        val shapes = listOf(2048 to 1536, 1536 to 2048, 2048 to 1152, 1152 to 2048, 2048 to 2048, 600 to 450)
+        for ((sw, sh) in shapes) {
+            val px = IntArray(sw * sh) { i ->
+                // Near disc in the middle of a far wall.
+                val x = i % sw - sw / 2f; val y = i / sw - sh / 2f
+                val v = if (x * x + y * y < (0.15f * minOf(sw, sh)).let { it * it }) 220 else 40
+                (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+            }
+            val m = DepthFusion.estimate(px, sw, sh, grid = 2, model = model)
+            val expectW = if (sw >= sh) minOf(sw, 1024) else (sw * minOf(1.0, 1024.0 / sh)).let { Math.round(it).toInt() }
+            assertEquals("width for ${sw}x$sh", expectW, m.width)
+            assertEquals("shape kept for ${sw}x$sh", sw.toDouble() / sh, m.width.toDouble() / m.height, 0.01)
+            val centre = m.data[m.height / 2 * m.width + m.width / 2]
+            val corner = m.data[3 * m.width + 3]
+            assertTrue("subject nearer than the wall for ${sw}x$sh", centre > corner)
+            // Sideways shots: the lens step turns the depth map back to the stored orientation.
+            for (turn in listOf(90, 180, 270)) {
+                val t = app.tono.camera.LensRenderer.toStored(m, turn)
+                if (turn == 180) { assertEquals(m.width, t.width); assertEquals(m.height, t.height) }
+                else { assertEquals(m.height, t.width); assertEquals(m.width, t.height) }
+            }
+            // The fused map drives the real lens step on a full-size photo of the same shape.
+            val fw = sw * 2; val fh = sh * 2
+            val photo = IntArray(fw * fh) { px[(it / fw / 2) * sw + (it % fw) / 2] }
+            for (style in listOf(app.tono.camera.LensStyle.NOCTURNE_50, app.tono.camera.LensStyle.LUMEN_28, app.tono.camera.LensStyle.plain(24.0))) {
+                val shot = app.tono.camera.LensShot(style, style.maxAperture, 0.5f, 0.5f, 1.0f)
+                val field = app.tono.camera.LensRenderer.render(photo.copyOf(), fw, fh, m, shot)
+                assertTrue("${style.label} blurs with the fused map at ${sw}x$sh", field.hasBlur)
+            }
+        }
+    }
 }
