@@ -60,7 +60,7 @@
         </FrameLayout>
     </LinearLayout>
 
-    <!-- Quick settings drop-down (chevron in the top bar): timer, grid, white balance, size, HDR, Rich. -->
+    <!-- Quick settings drop-down (chevron in the top bar): timer, grid, white balance, size, curve, colour, HDR, Rich. -->
     <LinearLayout
         android:id="@+id/quickPanel"
         android:layout_width="0dp"
@@ -133,6 +133,18 @@
             android:contentDescription="Tone curve"
             android:gravity="center"
             android:text="Curve"
+            android:textColor="@color/fg"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnColour"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Colour adjustments"
+            android:gravity="center"
+            android:text="Colour"
             android:textColor="@color/fg"
             android:textSize="11sp"
             android:textStyle="bold" />

@@ -51,6 +51,23 @@ object PhotoDeveloper {
         }
     }
 
+    @Volatile private var adjustedCube: Pair<String, FloatArray>? = null
+
+    /**
+     * The look's cube with Darath's colour adjustments ([ColourAdjust]) baked in after it, or null
+     * when neither changes anything. One cube, so the adjustments cost no extra pass or rounding.
+     */
+    private fun photoCube(look: ColourLook, bitmap: Bitmap, adj: ColourAdjust.Settings): FloatArray? {
+        if (adj.isIdentity) return if (look.identity) null else cubeForPhoto(look, bitmap)
+        val adaptive = look is Look && look.adaptive
+        val key = look.id + "|" + adj.encode()
+        if (!adaptive) adjustedCube?.let { if (it.first == key) return it.second }
+        val base = if (look.identity) null else cubeForPhoto(look, bitmap)
+        val cube = ColourAdjust.composeFloatCube(base, LUT_SIZE, adj)
+        if (!adaptive) adjustedCube = key to cube
+        return cube
+    }
+
     suspend fun developAndSave(
         context: Context,
         jpeg: ByteArray,
@@ -68,6 +85,8 @@ object PhotoDeveloper {
          * for single frames shot at high ISO, such as flash in a dark room (ISO 2400 came out grainy).
          */
         denoise: Boolean = false,
+        /** Colour adjustments chosen when the shutter was pressed. */
+        adjust: ColourAdjust.Settings = ColourAdjust.current,
     ): Pair<Uri, Bitmap> = developLock.withLock { withContext(Dispatchers.Default) {
         val opts = BitmapFactory.Options().apply {
             inMutable = true
@@ -102,7 +121,7 @@ object PhotoDeveloper {
         if (popSigma != null && look !is FilmLook) applyPop(bitmap, popSigma)
         // Optics first, then the colour look: the lens draws the picture, the look develops it.
         if (lens != null) applyLens(context, bitmap, lens)
-        if (!look.identity) applyCube(bitmap, cubeForPhoto(look, bitmap), LUT_SIZE)
+        photoCube(look, bitmap, adjust)?.let { applyCube(bitmap, it, LUT_SIZE) }
         if (look is FilmLook) applyTexture(bitmap, look.recipe, 0.0)
 
         val uri = save(context, bitmap)
@@ -181,6 +200,7 @@ object PhotoDeveloper {
         lens: LensShot? = null,
         /** Pop here (pictures that skipped NightMerge's finish, e.g. 25/50 MP): the noise left, 0..255 units. */
         popSigma: Float? = null,
+        adjust: ColourAdjust.Settings = ColourAdjust.current,
         /** Depth already worked out while the stack was finishing ([earlyDepth]), upright. */
         early: kotlinx.coroutines.Deferred<LensRenderer.DepthMap?>? = null,
     ): Pair<Uri, Bitmap> = developLock.withLock { withContext(Dispatchers.Default) {
@@ -199,7 +219,7 @@ object PhotoDeveloper {
         }
         // The lens draws on the stored pixels; a picture turned by its EXIF tag tells it which way is up.
         if (lens != null) applyLens(context, bitmap, lens, if (turnInExif) turn else 0, early?.await())
-        if (!look.identity) applyCube(bitmap, cubeForPhoto(look, bitmap), LUT_SIZE)
+        photoCube(look, bitmap, adjust)?.let { applyCube(bitmap, it, LUT_SIZE) }
         if (look is FilmLook) applyTexture(bitmap, look.recipe, 0.0)
         val uri = save(context, bitmap)
         copyExif(context, exifJpeg, uri, lens, if (turnInExif) turn else 0)
@@ -226,6 +246,7 @@ object PhotoDeveloper {
         mirror: Boolean,
         keepDng: Boolean,
         lens: LensShot? = null,
+        adjust: ColourAdjust.Settings = ColourAdjust.current,
     ): Pair<Uri, Bitmap> = withContext(Dispatchers.Default) {
         val jpegBytes = jpeg.readBytes()
         val small = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size, BitmapFactory.Options().apply { inSampleSize = 8 })
@@ -271,7 +292,7 @@ object PhotoDeveloper {
 
         if (lens != null) applyLens(context, bitmap, lens)
         val look = FilmLook(recipe, fromRaw = true)
-        applyCube(bitmap, cubeFor(look), LUT_SIZE)
+        applyCube(bitmap, if (adjust.isIdentity) cubeFor(look) else ColourAdjust.composeFloatCube(cubeFor(look), LUT_SIZE, adjust), LUT_SIZE)
         // Raw data has had none of the phone's sharpening, so add a little before the recipe's own.
         applyTexture(bitmap, recipe, 0.45)
 

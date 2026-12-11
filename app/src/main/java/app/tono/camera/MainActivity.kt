@@ -204,6 +204,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         loadToneCurve()
+        loadColourAdjust()
         val savedLook = prefs.getString("look", Look.CLASSIC.id)
         look = if (savedLook == FILM_LOOK) FilmLook(recipes.current()) else Look.byId(savedLook)
         flashMode = prefs.getInt("flash", ImageCapture.FLASH_MODE_AUTO)
@@ -506,20 +507,22 @@ class MainActivity : AppCompatActivity() {
         lutCache.getOrPut(l.id) { SingleColorLut.createFromCube(l.cube(33)) }
 
     /**
-     * Viewfinder cube with the tone curve first, then the look (the photo's order). It is a guide:
-     * the viewfinder starts from the phone's own contrasty picture, the photo from a flatter RAW
-     * develop, so the photo comes out a little lighter than this.
+     * Viewfinder cube with the tone curve first, then the look, then the colour adjustments (the
+     * photo's order). It is a guide: the viewfinder starts from the phone's own contrasty picture,
+     * the photo from a flatter RAW develop, so the photo comes out a little lighter than this.
      */
     private var curveLut: Pair<String, SingleColorLut>? = null
-    private fun lutWithCurve(l: ColourLook): SingleColorLut {
-        val key = l.id + "|" + toneCurve.encode()
+    private fun lutWithCurve(l: ColourLook, withCurve: Boolean): SingleColorLut {
+        val adj = colourAdjust
+        val key = l.id + "|" + (if (withCurve) toneCurve.encode() else "-") + "|" + adj.encode()
         curveLut?.let { if (it.first == key) return it.second }
         val lut = toneLut
         val size = 33; val n = (size - 1).toDouble()
-        val a = DoubleArray(3); val b = DoubleArray(3)
+        val a = DoubleArray(3); val b = DoubleArray(3); val scratch = DoubleArray(11)
         val cube = Array(size) { ri -> Array(size) { gi -> IntArray(size) { bi ->
-            ToneCurve.mapRgb(ri / n, gi / n, bi / n, lut, a)
+            if (withCurve) ToneCurve.mapRgb(ri / n, gi / n, bi / n, lut, a) else { a[0] = ri / n; a[1] = gi / n; a[2] = bi / n }
             if (l.identity) { b[0] = a[0]; b[1] = a[1]; b[2] = a[2] } else l.map(a[0], a[1], a[2], b)
+            if (!adj.isIdentity) ColourAdjust.map(adj, b[0], b[1], b[2], b, scratch)
             fun c8(v: Double) = (v * 255.0 + 0.5).toInt().coerceIn(0, 255)
             (0xFF shl 24) or (c8(b[0]) shl 16) or (c8(b[1]) shl 8) or c8(b[2])
         } } }
@@ -530,8 +533,9 @@ class MainActivity : AppCompatActivity() {
         val e = effect ?: return
         try {
             val withCurve = mode == Mode.PHOTO && look !is FilmLook && !toneCurve.isIdentity
+            val adjusted = !colourAdjust.isIdentity
             e.setEffects(when {
-                withCurve -> listOf(lutWithCurve(look))
+                withCurve || adjusted -> listOf(lutWithCurve(look, withCurve))
                 look.identity -> emptyList()
                 else -> listOf(lutFor(look))
             })
@@ -2491,9 +2495,213 @@ class MainActivity : AppCompatActivity() {
         curvePanel = null
     }
 
+    // ---------------------------------------------------------------- colour adjustments
+
+    /** Darath's colour adjustments (quick settings "Colour", remembered); none until changed. */
+    private var colourAdjust: ColourAdjust.Settings = ColourAdjust.Settings.NONE
+
+    private fun loadColourAdjust() {
+        colourAdjust = ColourAdjust.Settings.decode(prefs.getString("colourAdjust", null)) ?: ColourAdjust.Settings.NONE
+        ColourAdjust.current = colourAdjust
+        markColourButton()
+    }
+
+    /**
+     * While a slider moves, only the next photo's settings change ([commit] false); when the finger
+     * lifts they are saved and the viewfinder updates, as with the curve (each update is a new GPU cube).
+     */
+    private fun setColourAdjust(a: ColourAdjust.Settings, commit: Boolean) {
+        colourAdjust = a
+        ColourAdjust.current = a
+        markColourButton()
+        if (commit) {
+            prefs.edit().putString("colourAdjust", a.encode()).apply()
+            applyLookToPreview()
+        }
+    }
+
+    /** The quick-settings button turns gold while any adjustment is on. */
+    private fun markColourButton() {
+        (findViewById<View>(R.id.btnColour) as? TextView)?.setTextColor(
+            if (colourAdjust.isIdentity) getColor(R.color.fg) else getColor(R.color.accent),
+        )
+    }
+
+    private var colourPanel: View? = null
+
+    /**
+     * Lightroom-style colour controls over the viewfinder, in two tabs so the card stays small:
+     * "Basic" (Warmth, Tint, Vibrance, Saturation) and "Mix" (Hue, Saturation and Luminance of one
+     * of eight colours). Tap a value to put that slider back to 0.
+     */
+    private fun showColourPanel() {
+        colourPanel?.let { return }
+        closeCurveEditor()
+        val root = findViewById<ConstraintLayout>(R.id.root)
+        val accent = getColor(R.color.accent)
+        var band = 0
+        var basicTab = true
+
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        /** One slider row: name, bar (-100..100), value. [get] reads the current value, [set] makes the new settings. */
+        fun slider(name: String, get: () -> Float, set: (Float) -> ColourAdjust.Settings): View {
+            val label = TextView(this).apply {
+                text = name; textSize = 13f; setTextColor(0xFFFFFFFF.toInt())
+                layoutParams = LinearLayout.LayoutParams(dp(84), ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+            val value = TextView(this).apply {
+                textSize = 13f; setTextColor(0xCCFFFFFF.toInt()); gravity = Gravity.END
+                layoutParams = LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+            val bar = android.widget.SeekBar(this).apply {
+                max = 200
+                progressTintList = android.content.res.ColorStateList.valueOf(0x00000000)
+                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0x80FFFFFF.toInt())
+                thumbTintList = android.content.res.ColorStateList.valueOf(accent)
+                layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+            }
+            fun show(v: Float) {
+                val n = Math.round(v * 100)
+                value.text = if (n == 0) "0" else "%+d".format(java.util.Locale.US, n)
+                value.setTextColor(if (n == 0) 0xCCFFFFFF.toInt() else accent)
+            }
+            bar.progress = Math.round(get() * 100) + 100
+            show(get())
+            bar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: android.widget.SeekBar, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    // A small dead zone round the middle makes 0 easy to hit with a finger.
+                    val v = (p - 100).let { if (kotlin.math.abs(it) <= 2) 0 else it } / 100f
+                    show(v)
+                    try { setColourAdjust(set(v), commit = false) } catch (t: Throwable) { Log.e(TAG, "Colour update failed", t) }
+                }
+                override fun onStartTrackingTouch(sb: android.widget.SeekBar) {}
+                override fun onStopTrackingTouch(sb: android.widget.SeekBar) { setColourAdjust(colourAdjust, commit = true) }
+            })
+            value.setOnClickListener {
+                bar.progress = 100; show(0f)
+                setColourAdjust(set(0f), commit = true)
+            }
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), 0, dp(8), 0)
+                addView(label); addView(bar); addView(value)
+            }
+        }
+
+        fun FloatArray.with(i: Int, v: Float) = copyOf().also { it[i] = v }
+
+        lateinit var fill: () -> Unit
+        val swatches = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        fun drawSwatches() {
+            swatches.removeAllViews()
+            for (i in 0 until 8) {
+                swatches.addView(View(this).apply {
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(ColourAdjust.BAND_SWATCHES[i])
+                        if (i == band) setStroke(dp(3), 0xFFFFFFFF.toInt())
+                    }
+                    contentDescription = ColourAdjust.BAND_NAMES[i]
+                    layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(5); marginEnd = dp(5) }
+                    setOnClickListener { band = i; fill() }
+                })
+            }
+        }
+        fill = {
+            rows.removeAllViews()
+            if (basicTab) {
+                rows.addView(slider("Warmth", { colourAdjust.warmth }) { colourAdjust.copy(warmth = it) })
+                rows.addView(slider("Tint", { colourAdjust.tint }) { colourAdjust.copy(tint = it) })
+                rows.addView(slider("Vibrance", { colourAdjust.vibrance }) { colourAdjust.copy(vibrance = it) })
+                rows.addView(slider("Saturation", { colourAdjust.saturation }) { colourAdjust.copy(saturation = it) })
+            } else {
+                drawSwatches()
+                rows.addView(swatches)
+                val b = band
+                val name = ColourAdjust.BAND_NAMES[b]
+                rows.addView(slider("$name hue", { colourAdjust.hue[b] }) { colourAdjust.copy(hue = colourAdjust.hue.with(b, it)) })
+                rows.addView(slider("Saturation", { colourAdjust.sat[b] }) { colourAdjust.copy(sat = colourAdjust.sat.with(b, it)) })
+                rows.addView(slider("Luminance", { colourAdjust.lum[b] }) { colourAdjust.copy(lum = colourAdjust.lum.with(b, it)) })
+            }
+        }
+
+        fun button(t: String, click: () -> Unit) = TextView(this).apply {
+            text = t; textSize = 14f; setTextColor(0xFFFFFFFF.toInt())
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            minHeight = dp(44); gravity = Gravity.CENTER
+            background = ContextCompat.getDrawable(context, R.drawable.bg_button_light)
+            setOnClickListener { click() }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { marginEnd = dp(8) }
+        }
+        lateinit var basicBtn: TextView
+        lateinit var mixBtn: TextView
+        fun markTabs() {
+            for ((btn, on) in listOf(basicBtn to basicTab, mixBtn to !basicTab)) {
+                btn.background = ContextCompat.getDrawable(this, if (on) R.drawable.bg_chip_selected else R.drawable.bg_button_light)
+                btn.setTextColor(if (on) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
+            }
+        }
+        basicBtn = button("Basic") { basicTab = true; markTabs(); fill() }
+        mixBtn = button("Mix") { basicTab = false; markTabs(); fill() }
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, 0, dp(4))
+            addView(TextView(this@MainActivity).apply {
+                text = "Colour"; textSize = 15f; setTextColor(0xFFFFFFFF.toInt())
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            addView(basicBtn); addView(mixBtn)
+        }
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(8), dp(4), 0, 0)
+            addView(button("Reset all") { setColourAdjust(ColourAdjust.Settings.NONE, commit = true); fill() })
+            addView(button("Done") { closeColourPanel() }.apply {
+                background = ContextCompat.getDrawable(context, R.drawable.bg_chip_selected)
+                setTextColor(0xFF000000.toInt())
+            })
+        }
+        markTabs(); fill()
+        val width = root.width - root.paddingLeft - root.paddingRight - dp(16)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(10), dp(4), dp(10))
+            setBackgroundColor(0xD9000000.toInt())
+            isClickable = true
+            addView(tabs, LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(rows, LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(buttons)
+            elevation = dp(12).toFloat()
+        }
+        root.addView(card, ConstraintLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply {
+            startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+            endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+            bottomToTop = R.id.modeStrip
+            bottomMargin = dp(4)
+        })
+        colourPanel = card
+    }
+
+    private fun closeColourPanel() {
+        colourPanel?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        colourPanel = null
+    }
+
     private fun setupQuickPanel() {
         findViewById<View>(android.R.id.content).viewTreeObserver.addOnGlobalLayoutListener { stackTopStrip() }
-        findViewById<View>(R.id.btnCurve)?.setOnClickListener { if (curvePanel == null) showCurveEditor() else closeCurveEditor() }
+        findViewById<View>(R.id.btnCurve)?.setOnClickListener { closeColourPanel(); if (curvePanel == null) showCurveEditor() else closeCurveEditor() }
+        findViewById<View>(R.id.btnColour)?.setOnClickListener { if (colourPanel == null) showColourPanel() else closeColourPanel() }
         val panel = findViewById<View>(R.id.quickPanel)
         val more = findViewById<View>(R.id.btnMore)
         more.setOnClickListener {
@@ -2947,7 +3155,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showUpdateDialog() {
         Updater.forgetOldKey(this)
-        val details = "Viewfinder: $lookStatus\nTone curve: $tonemapStatus\nFilm RAW: $rawStatus" +
+        val details = "Viewfinder: $lookStatus\nColour adjust: ${colourAdjust.describe()}\nTone curve: $tonemapStatus\nFilm RAW: $rawStatus" +
                     "\nNight/Rich: ${if (rawStackBound) "Tono RAW merge" else if (nightUsesExtension) "phone night mode" else "Tono JPEG merge"}; last: $stackStatus" +
                     "\nFlash: $flashStatus" +
                     "\nStuck frames: $stuckStatus" +
