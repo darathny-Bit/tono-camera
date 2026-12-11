@@ -356,7 +356,7 @@ object PhotoDeveloper {
         context: Context, picture: Bitmap, exifJpeg: ByteArray, rotationDegrees: Int, mirror: Boolean,
     ): kotlinx.coroutines.Deferred<LensRenderer.DepthMap?> {
         val turn = turnFor(exifJpeg, rotationDegrees)
-        val k = 1036f / maxOf(picture.width, picture.height)
+        val k = DepthEstimator.INPUT_LONG_SIDE.toFloat() / maxOf(picture.width, picture.height)
         val m = Matrix().apply { postScale(k, k); postRotate(turn.toFloat()); if (mirror) postScale(-1f, 1f) }
         val upright = Bitmap.createBitmap(picture, 0, 0, picture.width, picture.height, m, true)
         val app = context.applicationContext
@@ -377,7 +377,7 @@ object PhotoDeveloper {
         val depth = if (early != null) { if (turn == 0) early else LensRenderer.toStored(early, turn) }
         else if (turn == 0) DepthEstimator.estimate(context, bitmap) else {
             // The depth model wants an upright picture: turn a small copy, then turn its answer back.
-            val k = 1036f / maxOf(w, h)
+            val k = DepthEstimator.INPUT_LONG_SIDE.toFloat() / maxOf(w, h)
             val m = Matrix().apply { postScale(k, k); postRotate(turn.toFloat()) }
             val upright = Bitmap.createBitmap(bitmap, 0, 0, w, h, m, true)
             val d = DepthEstimator.estimate(context, upright)

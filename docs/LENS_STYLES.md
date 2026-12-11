@@ -46,6 +46,12 @@ drawn into the saved photo only.
 
 - Depth from a single photo is a good guess, not a measurement. Fine hair, spokes and glass can
   end up on the wrong side of the focus plane.
+- The model sees only 518 x 518 pixels, so on a whole photo a face profile or fingers are a few
+  pixels wide and come out as soft blobs (the blur then bleeds over them and the subject looks cut
+  out). `DepthFusion` also runs it on four overlapping close-ups (60% of the frame each), matches
+  each to the whole-frame answer and keeps only their fine detail, so outlines sharpen while the
+  near/far layout stays the whole frame's. Five runs instead of one (`Tuning.depthDetail`; off on
+  emulators). The depth map now keeps the photo's shape (1024 px long side) instead of a square.
 - A band of depth around the focus point (about 10%) is held sharp, so a whole face stays in
   focus; a real f/1.2 lens would already soften the ears. Outside it the blur eases in gradually
   and reaches the full real-lens size, with no step, so a floor or table running away from the
