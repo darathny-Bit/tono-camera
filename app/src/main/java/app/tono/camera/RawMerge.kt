@@ -308,13 +308,22 @@ object RawMerge {
 
 /** Develops a merged raw with the phone's own colour calibration (no film recipe). */
 object RawStackDeveloper {
-    suspend fun develop(raw: RawImage, softHighlights: Boolean, chroma: Boolean = true, darkMaxStops: Float = Tuning.darkMaxStops, evBias: Double = 0.0): android.graphics.Bitmap = withContext(Dispatchers.Default) {
+    /**
+     * [holdHighlights]: the frames were shot darker to keep a bright window or sky (see
+     * Tuning.highlights); roll the highlights off over their real range instead of clipping them.
+     * [chromaRadius]: colour clean-up blur radius in Bayer blocks (larger on a 50 MP mosaic, whose
+     * blocks are half the size).
+     */
+    suspend fun develop(
+        raw: RawImage, softHighlights: Boolean, chroma: Boolean = true, darkMaxStops: Float = Tuning.darkMaxStops,
+        evBias: Double = 0.0, holdHighlights: Boolean = false, chromaRadius: Int = 2,
+    ): android.graphics.Bitmap = withContext(Dispatchers.Default) {
         val recipe = FilmRecipe(
             id = "tono-stack", name = "Tono",
             dynamicRange = if (softHighlights) FilmRecipe.DynamicRange.DR400 else FilmRecipe.DynamicRange.DR200,
         )
         // Without colour clean-up (50 MP), Malvar gives fewer false colours than the edge-directed demosaic.
-        val dev = RawDeveloper(raw, recipe, 1.0, null, chroma, directional = chroma && Tuning.directionalDemosaic, blackPoint = true, darkMaxStops = darkMaxStops, evBias = evBias)
+        val dev = RawDeveloper(raw, recipe, 1.0, null, chroma, directional = chroma && Tuning.directionalDemosaic, blackPoint = true, darkMaxStops = darkMaxStops, evBias = evBias, holdHighlights = holdHighlights, chromaRadius = chromaRadius)
         dev.prepare()
         val bmp = android.graphics.Bitmap.createBitmap(dev.outWidth, dev.outHeight, android.graphics.Bitmap.Config.ARGB_8888)
         coroutineScope {
@@ -331,7 +340,7 @@ object RawStackDeveloper {
                 }
             }.awaitAll()
         }
-        Log.i("TonoRawMerge", "developed ${dev.outWidth}x${dev.outHeight} at ${dev.neutralKelvin.toInt()} K, exposure ${"%.2f".format(dev.exposure)}, black ${"%.4f".format(dev.black)}, scene EV ${dev.sceneEv?.let { "%.1f".format(it) } ?: "?"}, hot pixels ${dev.hotPixels}")
+        Log.i("TonoRawMerge", "developed ${dev.outWidth}x${dev.outHeight} at ${dev.neutralKelvin.toInt()} K, exposure ${"%.2f".format(dev.exposure)}, black ${"%.4f".format(dev.black)}, highlight range ${"%.2f".format(dev.highlightRange)}, scene EV ${dev.sceneEv?.let { "%.1f".format(it) } ?: "?"}, hot pixels ${dev.hotPixels}")
         bmp
     }
 
@@ -426,20 +435,34 @@ object RawSuperRes {
         r
     }
 
-    suspend fun merge(files: List<java.io.File>, scale: Float, onProgress: (Float) -> Unit = {}): RawImage = withContext(Dispatchers.Default) {
-        val ref = RawMerge.read(files[0])
+    /**
+     * Fixed-point weight steps per unit. Each sample's weight is rounded to this grid ONCE and the
+     * same rounded weight goes into both the value sum and the weight sum, so the normalised value
+     * is an exact weighted mean. (Until build 160 the value used the exact weight but the weight sum
+     * a truncated x512 copy: far samples lost up to 100% of their weight in the sum only, which
+     * brightened sparse sites. At 2x those are the same red and blue sites every 4 pixels, so 50 MP
+     * and lens-style crops showed a 4-pixel grid over the whole picture and a magenta lift.)
+     */
+    internal const val WEIGHT_STEPS = 4096f
+
+    suspend fun merge(files: List<java.io.File>, scale: Float, onProgress: (Float) -> Unit = {}): RawImage =
+        mergeFrames(files.size, { i -> RawMerge.read(files[i]) }, scale, onProgress)
+
+    /** As [merge], with frames from [load] (index 0 is the reference). Tests pass in-memory DNGs. */
+    internal suspend fun mergeFrames(count: Int, load: (Int) -> RawImage, scale: Float, onProgress: (Float) -> Unit = {}): RawImage = withContext(Dispatchers.Default) {
+        val ref = load(0)
         val w = ref.width; val h = ref.height
         val ow = ((w * scale).toInt()) and 0x7FFFFFFE; val oh = ((h * scale).toInt()) and 0x7FFFFFFE
         val rg = RawMerge.grey(ref); val rs = RawMerge.shrink4(rg)
         val range = (ref.white - ref.black.average().toFloat()).coerceAtLeast(64f)
         val sum = FloatArray(ow * oh)
-        val wsum = ShortArray(ow * oh) // weight x 512
+        val wsum = ShortArray(ow * oh) // weight x WEIGHT_STEPS, unsigned
         val tp = Tuning.superRes
         val sig = tp.rawSplatSigma
         val inv2s2 = 1f / (2f * sig * sig)
         var used = 0
-        for ((fi, f) in files.withIndex()) {
-            val raw = if (fi == 0) ref else try { RawMerge.read(f) } catch (t: Throwable) { Log.w(TAG, "frame $fi unreadable", t); continue }
+        for (fi in 0 until count) {
+            val raw = if (fi == 0) ref else try { load(fi) } catch (t: Throwable) { Log.w(TAG, "frame $fi unreadable", t); continue }
             if (raw.width != w || raw.height != h) continue
             // Shift in sensor pixels (grey pixels are 2x2 blocks).
             val fg = if (fi == 0) rg else RawMerge.grey(raw)
@@ -482,10 +505,14 @@ object RawSuperRes {
                                         val ddx = X - fx
                                         val wx = exp(-ddx * ddx * inv2s2)
                                         if (wx < 0.01f) continue
-                                        val wt = wx * wy * mot
+                                        val q = (wx * wy * mot * WEIGHT_STEPS + 0.5f).toInt()
+                                        if (q == 0) continue
                                         val i = Y * ow + X
-                                        sum[i] += wt * v
-                                        wsum[i] = (wsum[i] + (wt * 512f).toInt()).coerceAtMost(32767).toShort()
+                                        val cur = wsum[i].toInt() and 0xFFFF
+                                        // Full (16 weight units): leave the site as it is rather than skew its mean.
+                                        if (cur + q > 0xFFFF) continue
+                                        sum[i] += q * v
+                                        wsum[i] = (cur + q).toShort()
                                     }
                                 }
                             }
@@ -493,15 +520,15 @@ object RawSuperRes {
                     }
                 }.awaitAll()
             }
-            onProgress(0.9f * (fi + 1) / files.size)
+            onProgress(0.9f * (fi + 1) / count)
         }
-        Log.i(TAG, "frames used $used of ${files.size}, output ${ow}x$oh")
+        Log.i(TAG, "frames used $used of $count, output ${ow}x$oh")
         // Normalise into the weight array's storage; fill rare holes from same-colour neighbours.
         val k = (60000f / range).coerceIn(1f, 16f)
         val data = wsum // reuse: becomes the mosaic
         for (i in 0 until ow * oh) {
-            val wt = wsum[i].toInt()
-            sum[i] = if (wt > 0) sum[i] / (wt / 512f) else -1f
+            val wt = wsum[i].toInt() and 0xFFFF
+            sum[i] = if (wt > 0) sum[i] / wt else -1f
         }
         for (Y in 0 until oh) for (X in 0 until ow) {
             val i = Y * ow + X

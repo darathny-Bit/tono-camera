@@ -6,6 +6,9 @@ android {
     namespace = "app.tono.camera"
     compileSdk = 36
 
+    // JVM tests run merge code that logs: android.util.Log returns defaults there instead of throwing.
+    testOptions { unitTests.isReturnDefaultValues = true }
+
     defaultConfig {
         applicationId = "app.tono.camera"
         minSdk = 29

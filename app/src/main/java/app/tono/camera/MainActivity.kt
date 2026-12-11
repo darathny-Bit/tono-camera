@@ -83,6 +83,8 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.ln
+import kotlin.math.pow
 
 @OptIn(UnstableApi::class)
 class MainActivity : AppCompatActivity() {
@@ -1641,7 +1643,8 @@ class MainActivity : AppCompatActivity() {
                 // People in view: 1/125 s at most, so they stay sharp.
                 val peopleSeen = android.os.SystemClock.elapsedRealtime() - facesAt < 1500 && faces.isNotEmpty()
                 val frameMs = (1000.0 / (2.0 * focalEq)).coerceIn(4.0, 20.0).let { if (peopleSeen) minOf(it, Tuning.night.lowIsoPeopleMs.toDouble()) else it }
-                planShortExposure(frameMs.toFloat())?.let {
+                val holdStops = if (useRaw) highlightHoldStops() else 0.0
+                planShortExposure(frameMs.toFloat(), 2.0.pow(-holdStops))?.let {
                     Log.i(TAG, "High-res exposure: $it"); delay(150)
                 }
                 val began = android.os.SystemClock.elapsedRealtime()
@@ -1714,9 +1717,21 @@ class MainActivity : AppCompatActivity() {
                     try {
                         val mosaic = RawSuperRes.merge(dngs, scale) { p -> progress(0.6f * p) }
                         rotation = RawStackDeveloper.turnOf(mosaic)
-                        // At 50 MP the developer's colour clean-up needs too much memory; 8 frames are clean anyway.
-                        val big = mosaic.width.toLong() * mosaic.height > 30_000_000L
-                        val dev = RawStackDeveloper.develop(mosaic, softHighlights = false, chroma = !big, evBias = evBias)
+                        // Colour clean-up at 50 MP too (without it, shadow colour noise clipped at black lifted
+                        // them magenta, Darath 2026-12-12), when the heap has room for its planes: about
+                        // 3 bytes per mosaic pixel. Blocks are half the size there, so it blurs twice as far.
+                        val px = mosaic.width.toLong() * mosaic.height
+                        val big = px > 30_000_000L
+                        System.gc()
+                        val rt = Runtime.getRuntime()
+                        val free = rt.maxMemory() - (rt.totalMemory() - rt.freeMemory())
+                        val chroma = !big || free > 3 * px + 64_000_000L
+                        val dev = RawStackDeveloper.develop(
+                            mosaic, softHighlights = false, chroma = chroma, evBias = evBias,
+                            holdHighlights = holdStops > 0.0, chromaRadius = if (big) 4 else 2,
+                        )
+                        if (holdStops > 0.0) SuperRes.lastReport += "; highlights held ${"%.1f".format(holdStops)} stops"
+                        if (big && !chroma) SuperRes.lastReport += "; no colour clean-up (memory)"
                         progress(0.9f)
                         SuperRes.sharpen(dev, Tuning.superRes.rawSharpenAmount)
                         val curve = photoToneLut()
@@ -1809,6 +1824,9 @@ class MainActivity : AppCompatActivity() {
         }
         var manualPlan: String? = null
         var queued = false
+        // Backlit Photo: shoot the RAW frames darker so the window keeps its detail (RAW only: the
+        // phone's JPEG can't give the brightness back without lifting its noise too).
+        val holdStops = if (photo && !rich && rawStackBound && ic.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG) highlightHoldStops() else 0.0
         ShotProcessing.scope.launch {
             try {
                 if (!quick) {
@@ -1816,7 +1834,7 @@ class MainActivity : AppCompatActivity() {
                     Log.i(TAG, "Night exposure: ${manualPlan ?: "auto (+1 EV)"}")
                     if (manualPlan != null) delay(manualNight!!.first / 1_000_000 * 2 + 300)
                 } else if (photo) {
-                    planLowIsoExposure()?.let { plan ->
+                    planLowIsoExposure(2.0.pow(-holdStops))?.let { plan ->
                         Log.i(TAG, "Photo exposure: $plan")
                         motionStatus = plan
                         delay(settleMs())
@@ -1842,7 +1860,8 @@ class MainActivity : AppCompatActivity() {
                 val extra = manualNight?.let { (_, iso) -> lowIsoBase?.let { base -> when { iso > 8 * base -> 3; iso > 4 * base -> 2; iso > 2 * base -> 1; else -> 0 } } } ?: 0
                 // A zoomed lens style uses only the middle of each frame, so it gets more frames to stay clean.
                 val zoomExtra = if (rawCrop > 1.3f) Tuning.night.zoomExtraFrames else 0
-                val maxFrames = when { photo && !rich -> Tuning.night.photoFrames + extra + zoomExtra; rich -> NightMerge.RICH_FRAMES + extra; else -> NightMerge.MAX_FRAMES }
+                val holdExtra = if (holdStops > 0.0) Tuning.highlights.extraFrames else 0
+                val maxFrames = when { photo && !rich -> Tuning.night.photoFrames + extra + zoomExtra + holdExtra; rich -> NightMerge.RICH_FRAMES + extra; else -> NightMerge.MAX_FRAMES }
                 if (quick && useRaw && Tuning.night.burst) {
                     // Photo and Rich: ask for every frame at once. The camera queues them and takes
                     // them back to back while earlier ones are still being written, so the whole
@@ -1917,7 +1936,7 @@ class MainActivity : AppCompatActivity() {
                         val (merged, eff) = RawMerge.merge(dngs) { p -> progress(0.55f * p) }
                         lap("merge")
                         dngs.forEach { it.delete() }
-                        var developed = RawStackDeveloper.develop(merged, softHighlights = !quick, evBias = evBias)
+                        var developed = RawStackDeveloper.develop(merged, softHighlights = !quick, evBias = evBias, holdHighlights = holdStops > 0.0)
                         lap("develop")
                         rotation = RawStackDeveloper.turnOf(merged)
                         // Crop now, enlarge after the finishing: denoise, pop and sharpening must see the
@@ -2768,6 +2787,20 @@ class MainActivity : AppCompatActivity() {
 
     /** Share of the viewfinder that moves on its own (leaves in wind, people), after hand shake is taken out. */
     @Volatile private var sceneMotion = 0f
+    /** Share of the viewfinder that is clipped white (a window, the sky): drives highlight recovery. */
+    @Volatile private var brightShare = 0f
+
+    /**
+     * Stops darker to shoot RAW photo frames so a clipped window or sky keeps its detail (0 = none).
+     * Grows with how much of the view is clipped, capped by [HighlightParams.maxStops]; the merge
+     * and the developer bring the rest of the picture back to its usual brightness.
+     */
+    private fun highlightHoldStops(): Double {
+        val hp = Tuning.highlights
+        if (!hp.enabled || brightShare < hp.minShare) return 0.0
+        val doublings = ln(brightShare.toDouble() / hp.minShare) / ln(2.0)
+        return (hp.baseStops + hp.stopsPerDoubling * doublings).coerceIn(0.0, hp.maxStops)
+    }
     private var motionStatus = "no short-exposure shot yet"
     private var motionJob: kotlinx.coroutines.Job? = null
     private var motionPrev: FloatArray? = null
@@ -2793,6 +2826,8 @@ class MainActivity : AppCompatActivity() {
                     FloatArray(mw * mh) { i -> val c = px[i]; 0.299f * ((c shr 16) and 255) + 0.587f * ((c shr 8) and 255) + 0.114f * (c and 255) }
                 }
                 bmp.recycle()
+                val clipLuma = Tuning.highlights.clipLuma
+                brightShare = small.count { it >= clipLuma }.toFloat() / small.size
                 val prev = motionPrev
                 motionPrev = small
                 if (prev == null || prev.size != small.size) continue
@@ -2876,22 +2911,26 @@ class MainActivity : AppCompatActivity() {
 
     /** Caps each frame's exposure at [targetMs], raising ISO (at most 2x the preview's: Darath wants low ISO) to keep the brightness. */
     @OptIn(ExperimentalCamera2Interop::class)
-    private fun planShortExposure(targetMs: Float): String? {
+    private fun planShortExposure(targetMs: Float, brightness: Double = 1.0): String? {
         val cam = camera ?: return null
         val st = lastSettled ?: return null
         val e = st.exposureNs ?: return null
         val iso = st.iso ?: return null
         val target = (targetMs * 1_000_000).toLong()
-        if (e < target * 13 / 10) return null
+        if (brightness == 1.0 && e < target * 13 / 10) return null
         val info = Camera2CameraInfo.from(cam.cameraInfo)
         val caps = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: return null
         if (CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR !in caps) return null
         val isoR = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE) ?: return null
-        val total = e.toDouble() * iso
-        // Don't push past 4x the preview's ISO or the sensor's limit; then expose as short as that allows.
+        val total = e.toDouble() * iso * brightness
+        // Don't push past 2x the preview's ISO or the sensor's limit; then expose as short as that allows.
         val maxIso = minOf(isoR.upper, iso * 2)
-        val t = maxOf(target, (total / maxIso).toLong()).coerceAtMost(e)
-        if (t >= e * 9 / 10) return null
+        var t = maxOf(minOf(target, e), (total / maxIso).toLong()).coerceAtMost(e)
+        // Darker on purpose (highlight recovery): at the lowest ISO, a shorter exposure makes up the rest.
+        if (total / t < isoR.lower) t = (total / isoR.lower).toLong()
+        val expR = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+        if (expR != null) t = t.coerceIn(expR.lower, expR.upper)
+        if (brightness == 1.0 && t >= e * 9 / 10) return null
         val newIso = (total / t).roundToInt().coerceIn(isoR.lower, isoR.upper)
         manualNight = t to newIso
         useNeutralTonemap()

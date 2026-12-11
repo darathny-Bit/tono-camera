@@ -33,6 +33,10 @@ jobs:
         run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.flashfusion.*'
       - name: Colour adjustment tests
         run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.adjust.*'
+      - name: Super-res grid tests
+        run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.superres.*'
+      - name: Highlight recovery tests
+        run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.highlights.*'
       - name: Show report
         if: always()
         run: cat app/build/reports/colour/colour-report.md >> "$GITHUB_STEP_SUMMARY" || echo "No colour report" >> "$GITHUB_STEP_SUMMARY"
