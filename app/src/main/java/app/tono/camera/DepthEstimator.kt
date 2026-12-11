@@ -25,7 +25,13 @@ import kotlin.math.sqrt
 object DepthEstimator {
     private const val TAG = "TonoDepth"
     private const val MODEL = "depth_anything_v2.tflite"
-    private const val SIZE = 518
+    private const val SIZE = DepthFusion.SIZE
+
+    /**
+     * Long side of the upright copy callers pass to [estimate]. Larger than the model's input so the
+     * close-ups in [DepthFusion] see real detail.
+     */
+    const val INPUT_LONG_SIDE = 2048
 
     /** Shown in the settings dialog so a failure on the phone is visible. */
     @Volatile var status: String = "not used yet"
@@ -75,7 +81,7 @@ object DepthEstimator {
     private fun acceleratedInterpreter(context: Context): Interpreter? {
         if (!Tuning.depthAccelerated) return null
         // Emulators: no TPU or real GPU, and the extra CPU reference run would take minutes.
-        if (android.os.Build.HARDWARE.let { it == "ranchu" || it == "goldfish" }) return null
+        if (isEmulator) return null
         val prefs = context.getSharedPreferences("tono_depth", Context.MODE_PRIVATE)
         val key = "accel_" + try {
             context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
@@ -212,8 +218,9 @@ object DepthEstimator {
     }
 
     /**
-     * Relative inverse depth for [photo] (any size; it is squeezed to the model's square input,
-     * which the renderer stretches back). Null if the model can't run; the caller then skips blur.
+     * Relative inverse depth for [photo] (upright, long side about [INPUT_LONG_SIDE]): the whole frame
+     * plus close-ups fused by [DepthFusion], at the photo's own shape. Null if the model can't run;
+     * the caller then skips blur.
      */
     fun estimate(context: Context, photo: Bitmap): LensRenderer.DepthMap? {
         val app = context.applicationContext
@@ -221,36 +228,51 @@ object DepthEstimator {
     }
 
     private fun estimateHere(context: Context, photo: Bitmap): LensRenderer.DepthMap? {
-        val model = open(context) ?: return null
+        if (open(context) == null) return null
         return try {
             val started = SystemClock.elapsedRealtime()
-            val small = Bitmap.createScaledBitmap(photo, SIZE, SIZE, true)
-            val px = IntArray(SIZE * SIZE)
-            small.getPixels(px, 0, SIZE, 0, 0, SIZE, SIZE)
-            if (small !== photo) small.recycle()
-            val rgb = FloatArray(SIZE * SIZE * 3)
-            var j = 0
-            for (p in px) {
-                rgb[j++] = ((p shr 16) and 0xFF) / 255f
-                rgb[j++] = ((p shr 8) and 0xFF) / 255f
-                rgb[j++] = (p and 0xFF) / 255f
-            }
-            val depth = try { runOn(model, rgb) } catch (t: Throwable) {
-                if (runsOn == "CPU") throw t
-                Log.w(TAG, "$runsOn run failed, back to the CPU", t)
-                closeModel(model)
-                runsOn = "CPU"
-                val cpu = cpuInterpreter(context).also { interpreter = it }
-                runOn(cpu, rgb)
-            }
+            // A full-size photo is brought down to the working input size first.
+            val k = INPUT_LONG_SIDE.toFloat() / maxOf(photo.width, photo.height)
+            val src = if (k < 0.8f) Bitmap.createScaledBitmap(photo, (photo.width * k).toInt().coerceAtLeast(1),
+                (photo.height * k).toInt().coerceAtLeast(1), true) else photo
+            val w = src.width; val h = src.height
+            val px = IntArray(w * h)
+            src.getPixels(px, 0, w, 0, 0, w, h)
+            if (src !== photo) src.recycle()
+            // Close-ups for sharper outlines, except on emulators (CPU only, minutes per run).
+            val grid = if (Tuning.depthDetail && !isEmulator) 2 else 0
+            var runs = 0
+            val map = DepthFusion.estimate(px, w, h, grid) { argb -> runs++; runModel(context, argb) }
             val ms = SystemClock.elapsedRealtime() - started
-            status = "working on the $runsOn, last photo took $ms ms"
-            Log.i(TAG, "depth in $ms ms ($runsOn)")
-            LensRenderer.DepthMap(depth, SIZE, SIZE)
+            status = "working on the $runsOn, last photo took $ms ms ($runs runs)"
+            Log.i(TAG, "depth in $ms ms ($runsOn, $runs runs)")
+            map
         } catch (t: Throwable) {
             status = "FAILED to run (${t.javaClass.simpleName}: ${t.message})"
             Log.e(TAG, "Depth estimate failed", t)
             null
+        }
+    }
+
+    private val isEmulator get() = android.os.Build.HARDWARE.let { it == "ranchu" || it == "goldfish" }
+
+    /** One run of the model on a SIZE x SIZE ARGB picture; falls back to the CPU if the accelerator fails. */
+    private fun runModel(context: Context, argb: IntArray): FloatArray {
+        val model = interpreter ?: throw IllegalStateException("model not loaded")
+        val rgb = FloatArray(SIZE * SIZE * 3)
+        var j = 0
+        for (p in argb) {
+            rgb[j++] = ((p shr 16) and 0xFF) / 255f
+            rgb[j++] = ((p shr 8) and 0xFF) / 255f
+            rgb[j++] = (p and 0xFF) / 255f
+        }
+        return try { runOn(model, rgb) } catch (t: Throwable) {
+            if (runsOn == "CPU") throw t
+            Log.w(TAG, "$runsOn run failed, back to the CPU", t)
+            closeModel(model)
+            runsOn = "CPU"
+            val cpu = cpuInterpreter(context).also { interpreter = it }
+            runOn(cpu, rgb)
         }
     }
 
