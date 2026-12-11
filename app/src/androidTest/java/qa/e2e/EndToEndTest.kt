@@ -279,7 +279,8 @@ class EndToEndTest {
         close()
         // Lens style with 50 MP (super-res, then crop to the lens framing).
         launch { it.putInt("resLevel", 2).putString("lens", "nocturne50").putString("aperture_nocturne50", "2.0") }
-        scenarioShot("lens-nocturne50-50mp", timeoutMs = 400_000)
+        // Emulator: the depth model alone takes about 290 s on its 2 CPU cores, after a 150 s super-res merge.
+        scenarioShot("lens-nocturne50-50mp", timeoutMs = 600_000)
         close()
     }
 

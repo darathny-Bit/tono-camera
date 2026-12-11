@@ -645,19 +645,6 @@ class MainActivity : AppCompatActivity() {
 
         val previewBuilder = Preview.Builder().setResolutionSelector(selector)
         reportPreviewFrames(previewBuilder)
-        // Steady viewfinder (the phone's own preview stabilisation), most useful at 2x / the 50mm style.
-        stabilisedPreview = false
-        if (!stabiliseFailed && mode != Mode.NIGHT) try {
-            val sel = CameraSelector.Builder().requireLensFacing(lensFacing).build()
-            val info = provider.availableCameraInfos.firstOrNull { sel.filter(listOf(it)).isNotEmpty() }
-            if (info != null && Preview.getPreviewCapabilities(info).isStabilizationSupported) {
-                previewBuilder.setPreviewStabilizationEnabled(true)
-                stabilisedPreview = true
-            }
-        } catch (t: Throwable) { Log.w(TAG, "Preview stabilisation check failed", t) }
-        val preview = previewBuilder.build()
-        preview.setSurfaceProvider(previewView.surfaceProvider)
-
         val targets = if (mode == Mode.VIDEO) CameraEffect.PREVIEW or CameraEffect.VIDEO_CAPTURE
         else CameraEffect.PREVIEW
         val newEffect = try {
@@ -695,6 +682,23 @@ class MainActivity : AppCompatActivity() {
             extensionsManager!!.getExtensionEnabledCameraSelector(baseSelector, androidx.camera.extensions.ExtensionMode.NIGHT)
         else baseSelector
         nightUsesExtension = useNightExt
+
+        // Steady viewfinder (the phone's own preview stabilisation), most useful at 2x / the 50mm style.
+        // Some setups (for example RAW + JPEG stacking) can't be bound with it: a failure is remembered for
+        // that setup only, so video, film and the other lenses still get it.
+        val rawBound = mode != Mode.VIDEO && (stackRaw ||
+            (mode == Mode.PHOTO && look is FilmLook && recipes.rawEnabled && rawSupported(provider, cameraSelector)))
+        stabiliseKey = "$mode/$lens/${if (rawBound) "raw" else "jpeg"}"
+        stabilisedPreview = false
+        if (!stabiliseFailed && mode != Mode.NIGHT) try {
+            val info = provider.availableCameraInfos.firstOrNull { baseSelector.filter(listOf(it)).isNotEmpty() }
+            if (info != null && Preview.getPreviewCapabilities(info).isStabilizationSupported) {
+                previewBuilder.setPreviewStabilizationEnabled(true)
+                stabilisedPreview = true
+            }
+        } catch (t: Throwable) { Log.w(TAG, "Preview stabilisation check failed", t) }
+        val preview = previewBuilder.build()
+        preview.setSurfaceProvider(previewView.surfaceProvider)
 
         val group = UseCaseGroup.Builder().addUseCase(preview)
         if (mode != Mode.VIDEO) {
@@ -874,7 +878,7 @@ class MainActivity : AppCompatActivity() {
                 options.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, true)
             }
             if (CameraMetadata.TONEMAP_MODE_PRESET_CURVE !in modes) {
-                tonemapStatus = "camera default (sRGB curve not offered)"
+                tonemapStatus = "phone default (no sRGB preset; RAW photos use Tono's own curve)"
                 Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(options.build())
                 return
             }
@@ -1592,10 +1596,11 @@ class MainActivity : AppCompatActivity() {
     /** How long one high-res frame took last time, for the guide's countdown. */
     private var superFrameMs = 350L
     private var stabilisedPreview = false
-    /** Kept for the life of the app: a failed stabilised bind costs a whole camera restart at every launch. */
+    private var stabiliseKey = ""
+    /** Kept for the life of the app, per setup: a failed stabilised bind costs a whole camera restart. */
     private var stabiliseFailed: Boolean
-        get() = stabiliseFailedOnce
-        set(v) { stabiliseFailedOnce = v }
+        get() = stabiliseKey in stabiliseFailedSetups
+        set(v) { if (v) stabiliseFailedSetups.add(stabiliseKey) else stabiliseFailedSetups.remove(stabiliseKey) }
 
     /** High resolution from several handheld frames (see SuperRes). */
     private fun takeSuperResPhoto(ic: ImageCapture) {
@@ -1903,6 +1908,7 @@ class MainActivity : AppCompatActivity() {
                 stackLock.lock()
                 CaptureTimings.stage(shot, "queue", android.os.SystemClock.elapsedRealtime() - queuedAt)
                 var stacked: android.graphics.Bitmap? = null
+                var early: kotlinx.coroutines.Deferred<LensRenderer.DepthMap?>? = null
                 try {
                 if (useRaw) {
                     try {
@@ -1919,6 +1925,11 @@ class MainActivity : AppCompatActivity() {
                         // into grain and the colour blotches grew into a pattern (Darath, 2026-12-08).
                         val fullW = developed.width; val fullH = developed.height
                         if (rawCrop > 1.05f) developed = withContext(Dispatchers.Default) { cropOnly(developed, rawCrop) }
+                        // Lens shots: the depth model runs while the stack is finishing (the finish doesn't move anything).
+                        if (lensShot != null) early = try {
+                            val d = developed
+                            withContext(Dispatchers.Default) { PhotoDeveloper.earlyDepth(applicationContext, d, frames[0], rotation, mirror) }
+                        } catch (t: Throwable) { Log.w(TAG, "Early depth not started", t); null }
                         progress(0.7f)
                         val micro = Tuning.night.pop // every shot, Night too (cored by the noise left)
                         // Fusion lifts shadows; the stronger the curve, the less of it (Darath: moody, not washed out).
@@ -1932,6 +1943,7 @@ class MainActivity : AppCompatActivity() {
                             (if (rawCrop > 1.05f) ", cropped ${"%.2f".format(rawCrop)}x to the zoom" else "") +
                             (if (lensShot != null) ", ${lensShot.style.label}" else "")
                     } catch (t: Throwable) {
+                        early?.cancel(); early = null
                         Log.e(TAG, "RAW merge failed, merging the JPEGs instead", t)
                         stackStatus = "RAW merge failed (${t.javaClass.simpleName}: ${t.message}); used JPEGs"
                         rotation = 0
@@ -1948,7 +1960,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 val saveStart = android.os.SystemClock.elapsedRealtime()
                 val (uri, thumb) = PhotoDeveloper.developStackedAndSave(
-                    applicationContext, stacked!!, frames[0], rotation, mirror, chosenLook, lensShot
+                    applicationContext, stacked!!, frames[0], rotation, mirror, chosenLook, lensShot, early = early
                 )
                 CaptureTimings.stage(shot, "look+lens+save", android.os.SystemClock.elapsedRealtime() - saveStart)
                 CaptureTimings.saved(shot, uri)
@@ -3149,12 +3161,20 @@ class MainActivity : AppCompatActivity() {
                     "\nStuck frames: $stuckStatus" +
                     "\nProcessing: ${GpuFilters.status}" +
                     "\nHigh-res (last): ${SuperRes.lastReport}" +
-                    "\nSteady viewfinder: ${if (stabilisedPreview) "on" else if (stabiliseFailed) "not possible with this setup" else "not offered"}" +
+                    "\nSteady viewfinder: ${when {
+                        stabilisedPreview -> "on"
+                        mode == Mode.NIGHT -> "off in Night (tripod-style hold)"
+                        stabiliseFailed && rawStackBound -> "off while RAW stacking (the phone can't do both)"
+                        stabiliseFailed -> "not possible with this setup"
+                        else -> "not offered by this lens"
+                    }}" +
                     "\nWind/motion: now ${"%.3f".format(sceneMotion)}; last: $motionStatus" +
                     "\nNeural denoise: ${NeuralDenoise.status}" +
                     "\nAuto colour (last photo): ${PhotoDeveloper.lastAutoWeights}" +
                     "\nFull sensor: $maxResReport" +
-                    "\nLens depth: ${DepthEstimator.status}\nLast lens photo: ${PhotoDeveloper.lastLensNote}"
+                    "\nLens depth: ${DepthEstimator.status}" +
+                    (if (DepthEstimator.accelReport.isNotEmpty()) "\nDepth speed check: ${DepthEstimator.accelReport}" else "") +
+                    "\nLast photo time: ${CaptureTimings.lastSummary}\nLast lens photo: ${PhotoDeveloper.lastLensNote}"
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(R.string.updates_title)
             .setMessage(
@@ -3195,7 +3215,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         /** Emulators have no flash unit: end-to-end tests set this to run the flash code path anyway. */
         @JvmStatic @Volatile var fakeFlashUnitForTests = false
-        @Volatile private var stabiliseFailedOnce = false
+        private val stabiliseFailedSetups: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
         /** Shots allowed to wait for processing at once (each holds its frames in memory). */
         private const val MAX_QUEUED = 4
         /** How long a single frame may take to arrive (plus twice its exposure) before the shot gives up on it. */

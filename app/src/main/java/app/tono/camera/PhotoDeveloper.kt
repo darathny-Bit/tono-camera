@@ -201,13 +201,12 @@ object PhotoDeveloper {
         /** Pop here (pictures that skipped NightMerge's finish, e.g. 25/50 MP): the noise left, 0..255 units. */
         popSigma: Float? = null,
         adjust: ColourAdjust.Settings = ColourAdjust.current,
+        /** Depth already worked out while the stack was finishing ([earlyDepth]), upright. */
+        early: kotlinx.coroutines.Deferred<LensRenderer.DepthMap?>? = null,
     ): Pair<Uri, Bitmap> = developLock.withLock { withContext(Dispatchers.Default) {
         var bitmap = stacked
         if (popSigma != null && look !is FilmLook) applyPop(bitmap, popSigma)
-        val exifRotation = try {
-            ExifInterface(ByteArrayInputStream(exifJpeg)).rotationDegrees
-        } catch (_: Exception) { 0 }
-        val turn = if (exifRotation != 0) exifRotation else rotationDegrees
+        val turn = turnFor(exifJpeg, rotationDegrees)
         // Large frames are turned with an EXIF tag rather than copied.
         val turnInExif = !mirror && turn != 0 && bitmap.width.toLong() * bitmap.height > 20_000_000L
         if (!turnInExif && (turn != 0 || mirror)) {
@@ -219,7 +218,7 @@ object PhotoDeveloper {
             bitmap = rotated
         }
         // The lens draws on the stored pixels; a picture turned by its EXIF tag tells it which way is up.
-        if (lens != null) applyLens(context, bitmap, lens, if (turnInExif) turn else 0)
+        if (lens != null) applyLens(context, bitmap, lens, if (turnInExif) turn else 0, early?.await())
         photoCube(look, bitmap, adjust)?.let { applyCube(bitmap, it, LUT_SIZE) }
         if (look is FilmLook) applyTexture(bitmap, look.recipe, 0.0)
         val uri = save(context, bitmap)
@@ -341,13 +340,42 @@ object PhotoDeveloper {
         }.awaitAll()
     }
 
+    private fun turnFor(exifJpeg: ByteArray, rotationDegrees: Int): Int {
+        val exifRotation = try {
+            ExifInterface(ByteArrayInputStream(exifJpeg)).rotationDegrees
+        } catch (_: Exception) { 0 }
+        return if (exifRotation != 0) exifRotation else rotationDegrees
+    }
+
+    /**
+     * Starts the depth model on [picture] (same framing as the stack that [developStackedAndSave] will
+     * get, before its finishing passes, which don't move anything), so depth runs while the stack is
+     * still being denoised and popped. The answer is upright (turned and mirrored as the saved photo).
+     */
+    fun earlyDepth(
+        context: Context, picture: Bitmap, exifJpeg: ByteArray, rotationDegrees: Int, mirror: Boolean,
+    ): kotlinx.coroutines.Deferred<LensRenderer.DepthMap?> {
+        val turn = turnFor(exifJpeg, rotationDegrees)
+        val k = 1036f / maxOf(picture.width, picture.height)
+        val m = Matrix().apply { postScale(k, k); postRotate(turn.toFloat()); if (mirror) postScale(-1f, 1f) }
+        val upright = Bitmap.createBitmap(picture, 0, 0, picture.width, picture.height, m, true)
+        val app = context.applicationContext
+        return ShotProcessing.scope.async(Dispatchers.IO) {
+            try { DepthEstimator.estimate(app, upright) } finally { upright.recycle() }
+        }
+    }
+
     /** Depth of field, bokeh, corner darkening and glow of a simulated lens. */
-    private suspend fun applyLens(context: Context, bitmap: Bitmap, lensUpright: LensShot, turn: Int = 0) = coroutineScope {
+    private suspend fun applyLens(
+        context: Context, bitmap: Bitmap, lensUpright: LensShot, turn: Int = 0,
+        early: LensRenderer.DepthMap? = null,
+    ) = coroutineScope {
         val started = android.os.SystemClock.elapsedRealtime()
         val w = bitmap.width
         val h = bitmap.height
         val lens = LensRenderer.toStored(lensUpright, turn)
-        val depth = if (turn == 0) DepthEstimator.estimate(context, bitmap) else {
+        val depth = if (early != null) { if (turn == 0) early else LensRenderer.toStored(early, turn) }
+        else if (turn == 0) DepthEstimator.estimate(context, bitmap) else {
             // The depth model wants an upright picture: turn a small copy, then turn its answer back.
             val k = 1036f / maxOf(w, h)
             val m = Matrix().apply { postScale(k, k); postRotate(turn.toFloat()) }

@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       tests:
-        description: "Test class or method (e.g. qa.e2e.EndToEndTest#a06_night)"
+        description: "Test class or method (e.g. qa.e2e.EndToEndTest#a06_night); empty runs each shard's own tests"
         required: false
-        default: "qa.e2e.EndToEndTest"
+        default: ""
 
 permissions:
   contents: write
