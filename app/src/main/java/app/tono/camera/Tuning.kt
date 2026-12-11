@@ -19,6 +19,12 @@ object Tuning {
      */
     @Volatile var depthAccelerated = true
 
+    /**
+     * Sharper depth outlines: besides the whole frame, the depth model looks at four close-ups whose
+     * detail is fused in ([DepthFusion]). Five model runs instead of one.
+     */
+    @Volatile var depthDetail = true
+
     /** Fix hot and stuck pixels in the raw before the demosaic. */
     @Volatile var hotPixels = true
 
