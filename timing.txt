@@ -1,0 +1,40 @@
+12-12 20:08:36.820 D/AndroidRuntime( 3372): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-12 20:08:36.825 I/AndroidRuntime( 3372): Using default boot image
+12-12 20:08:36.826 I/AndroidRuntime( 3372): Leaving lock profiling enabled
+12-12 20:08:37.056 D/AndroidRuntime( 3372): Calling main entry com.android.commands.am.Am
+12-12 20:08:37.701 I/Choreographer(  844): Skipped 64 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:38.651 I/Choreographer(  844): Skipped 44 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:42.455 I/Choreographer( 3408): Skipped 45 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:44.213 I/Choreographer( 3408): Skipped 105 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:47.965 I/Choreographer(  844): Skipped 47 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:49.734 I/Choreographer(  844): Skipped 101 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:51.989 I/Choreographer(  844): Skipped 94 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:52.788 I/Choreographer(  844): Skipped 38 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:53.615 I/TonoTiming( 3408): shutter id=1 t=67832
+12-12 20:08:55.873 I/Choreographer(  844): Skipped 38 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:59.407 I/TonoTiming( 3408): captured id=1 t=73623 dt=5791
+12-12 20:08:59.456 I/TonoTiming( 3408): stage id=1 queue=0ms
+12-12 20:09:02.843 I/TonoRawMerge( 3408): frames=3 ref=0 size=1856x1392 white=4000.0 black=[64.0, 64.0, 64.0, 64.0]
+12-12 20:09:17.446 I/TonoRawMerge( 3408): effective frames 2.9, scale 15.243902
+12-12 20:09:17.446 I/TonoTiming( 3408): stage id=1 merge=17990ms
+12-12 20:09:39.053 I/Choreographer(  844): Skipped 61 frames!  The application may be doing too much work on its main thread.
+12-12 20:09:40.189 I/Choreographer(  844): Skipped 50 frames!  The application may be doing too much work on its main thread.
+12-12 20:09:45.703 I/TonoRawMerge( 3408): developed 1856x1392 at 5006 K, exposure 0.27, black 0.0009, highlight range 0.00, viewfinder cap false, scene EV 13.0, hot pixels 0
+12-12 20:09:45.714 I/TonoTiming( 3408): stage id=1 develop=28268ms
+12-12 20:10:42.769 I/TonoTiming( 3408): stage id=1 finish=57054ms
+12-12 20:10:50.115 I/TonoTiming( 3408): stage id=1 look+lens+save=7345ms
+12-12 20:10:50.117 I/TonoTiming( 3408): saved id=1 t=184333 dt=116501 uri=content://media/external/images/media/1000000016
+12-12 20:11:00.412 I/TonoE2E ( 3408): photo-default: grid 2px 0.02, 4px 0.08, 8px 0.20 levels (smooth 93%)
+12-12 20:11:00.415 I/TonoE2E ( 3408): | photo-default | ok | free after 5791 ms, saved after 116501 ms; 1392x1856 (2.6 MP), mean 105, sd 55, RGB 107/108/81; grid 2px 0.02, 4px 0.08, 8px 0.20 levels (smooth 93%) |
+12-12 20:11:09.269 I/TonoTiming( 3408): shutter id=2 t=203486
+12-12 20:11:15.927 I/TonoTiming( 3408): captured id=2 t=210143 dt=6657
+12-12 20:11:15.962 I/TonoTiming( 3408): stage id=2 queue=0ms
+12-12 20:11:16.619 I/TonoRawMerge( 3408): frames=5 ref=2 size=1856x1392 white=4000.0 black=[64.0, 64.0, 64.0, 64.0]
+12-12 20:11:28.577 I/TonoRawMerge( 3408): effective frames 4.6, scale 15.243902
+12-12 20:11:28.584 I/TonoTiming( 3408): stage id=2 merge=12622ms
+12-12 20:11:42.376 I/TonoRawMerge( 3408): developed 1856x1392 at 5006 K, exposure 0.52, black 0.0005, highlight range 0.00, viewfinder cap false, scene EV 13.6, hot pixels 0
+12-12 20:11:42.404 I/TonoTiming( 3408): stage id=2 develop=13819ms
+12-12 20:12:20.314 I/TonoTiming( 3408): stage id=2 finish=37911ms
+12-12 20:12:24.320 I/TonoTiming( 3408): stage id=2 look+lens+save=4001ms
+12-12 20:12:24.320 I/TonoTiming( 3408): saved id=2 t=278537 dt=75051 uri=content://media/external/images/media/1000000020
+12-12 20:12:28.911 I/Choreographer(  844): Skipped 50 frames!  The application may be doing too much work on its main thread.
