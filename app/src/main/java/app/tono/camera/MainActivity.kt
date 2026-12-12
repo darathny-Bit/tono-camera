@@ -113,7 +113,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var timerBadge: TextView
     private lateinit var countdown: TextView
     private lateinit var recTime: TextView
-    private lateinit var lockBadge: View
+    private lateinit var lockBadge: TextView
     private lateinit var shutterBlink: View
 
     private var cameraProvider: ProcessCameraProvider? = null
