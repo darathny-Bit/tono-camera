@@ -2,7 +2,7 @@ name: End-to-end on an emulator
 
 on:
   push:
-    branches: [claude/project-thread-99d2yr]
+    branches: [claude/project-thread-99d2yr, claude/project-thread-r174iu]
   workflow_dispatch:
     inputs:
       tests:
@@ -26,10 +26,11 @@ jobs:
       fail-fast: false
       matrix:
         shard:
-          - { name: photo, tests: "qa.e2e.EndToEndTest#a01_photoDefault,qa.e2e.EndToEndTest#a02_photo12mpAllLooks,qa.e2e.EndToEndTest#a03_curveStraightAndDefault,qa.e2e.EndToEndTest#a04_rich,qa.e2e.EndToEndTest#a20_layoutAudit" }
+          - { name: photo, tests: "qa.e2e.EndToEndTest#a01_photoDefault,qa.e2e.EndToEndTest#a02_photo12mpAllLooks,qa.e2e.EndToEndTest#a03_curveStraightAndDefault,qa.e2e.EndToEndTest#a04_rich" }
           - { name: highres, tests: "qa.e2e.EndToEndTest#a05_resolution25and50" }
-          - { name: night-lens, tests: "qa.e2e.EndToEndTest#a06_night,qa.e2e.EndToEndTest#a07_lensStylesAndAperture,qa.e2e.EndToEndTest#a08_lensBarAndRing" }
+          - { name: night-lens, tests: "qa.e2e.EndToEndTest#a06_night,qa.e2e.EndToEndTest#a07_lensStylesAndAperture" }
           - { name: film-flash, tests: "qa.e2e.EndToEndTest#a09_filmRecipe,qa.e2e.EndToEndTest#a10_whiteBalance,qa.e2e.EndToEndTest#a11_zoom,qa.e2e.EndToEndTest#a12_flash" }
+          - { name: ui, tests: "qa.e2e.EndToEndTest#a22_uiTour,qa.e2e.EndToEndTest#a20_layoutAudit,qa.e2e.EndToEndTest#a08_lensBarAndRing" }
           - { name: grid, tests: "qa.e2e.EndToEndTest#a21_gridEveryLensAndResolution" }
           - { name: controls, tests: "qa.e2e.EndToEndTest#a13_timer,qa.e2e.EndToEndTest#a14_frontCamera,qa.e2e.EndToEndTest#a15_video,qa.e2e.EndToEndTest#a16_rapidFire,qa.e2e.EndToEndTest#a17_backgroundSaving,qa.e2e.EndToEndTest#a18_modeSwitchStress,qa.e2e.EndToEndTest#a19_updater" }
     steps:

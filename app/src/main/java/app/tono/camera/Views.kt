@@ -13,22 +13,51 @@ import kotlin.math.abs
 
 private fun View.dp(v: Float) = v * resources.displayMetrics.density
 
-/** Rule-of-thirds grid over the viewfinder. */
+/**
+ * Rule-of-thirds grid over the viewfinder: hairlines, and they stop short of the controls that sit
+ * on the viewfinder ([avoid]) rather than cutting through them (Darath, 2026-12-12).
+ */
 class GridOverlay @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null,
 ) : View(context, attrs) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x80FFFFFF.toInt()
-        strokeWidth = dp(1f)
+        color = 0x66FFFFFF
+        strokeWidth = dp(0.8f)
     }
+    private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x26000000
+        strokeWidth = dp(2f)
+    }
+
+    /** Views the lines must not cross (zoom pill, pickers, badges). */
+    var avoid: List<View> = emptyList()
+
+    private val here = IntArray(2)
+    private val there = IntArray(2)
+    private val rect = android.graphics.RectF()
 
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
+        canvas.save()
+        getLocationInWindow(here)
+        val pad = dp(6f)
+        for (v in avoid) {
+            if (!v.isShown || v.width == 0 || v.alpha < 0.05f) continue
+            v.getLocationInWindow(there)
+            rect.set(
+                there[0] - here[0] - pad, there[1] - here[1] - pad,
+                there[0] - here[0] + v.width * v.scaleX + pad, there[1] - here[1] + v.height * v.scaleY + pad,
+            )
+            canvas.clipOutRect(rect)
+        }
         for (i in 1..2) {
+            canvas.drawLine(w * i / 3, 0f, w * i / 3, h, shadow)
+            canvas.drawLine(0f, h * i / 3, w, h * i / 3, shadow)
             canvas.drawLine(w * i / 3, 0f, w * i / 3, h, paint)
             canvas.drawLine(0f, h * i / 3, w, h * i / 3, paint)
         }
+        canvas.restore()
     }
 }
 

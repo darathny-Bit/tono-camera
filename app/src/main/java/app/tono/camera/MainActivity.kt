@@ -28,7 +28,6 @@ import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -100,8 +99,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var shutter: ShutterButton
     private lateinit var thumbnail: ImageView
     private lateinit var zoomChips: LinearLayout
-    private lateinit var exposureBar: View
-    private lateinit var exposureSeek: SeekBar
+    private lateinit var dialRow: View
+    private lateinit var btnDialMode: ImageButton
+    private lateinit var btnEvReset: TextView
+    private lateinit var btnLensStyle: TextView
     private lateinit var modeCarousel: LinearLayout
     private lateinit var lookPicker: LinearLayout
     private lateinit var lensBar: LinearLayout
@@ -211,6 +212,7 @@ class MainActivity : AppCompatActivity() {
         look = if (savedLook == FILM_LOOK) FilmLook(recipes.current()) else Look.byId(savedLook)
         flashMode = prefs.getInt("flash", ImageCapture.FLASH_MODE_AUTO)
         grid.visibility = if (prefs.getBoolean("grid", false)) View.VISIBLE else View.GONE
+        grid.avoid = listOf(zoomChips, lensBar, lookPicker, wbPicker, recTime, lockBadge, updateBanner, countdown)
         lensStyle = LensStyle.byId(prefs.getString("lens", null))
         lensAperture = lensStyle?.let { st ->
             savedAperture(st)
@@ -254,8 +256,10 @@ class MainActivity : AppCompatActivity() {
         shutter = findViewById(R.id.shutter)
         thumbnail = findViewById(R.id.thumbnail)
         zoomChips = findViewById(R.id.zoomChips)
-        exposureBar = findViewById(R.id.exposureBar)
-        exposureSeek = findViewById(R.id.exposureSeek)
+        dialRow = findViewById(R.id.dialRow)
+        btnDialMode = findViewById(R.id.btnDialMode)
+        btnEvReset = findViewById(R.id.btnEvReset)
+        btnLensStyle = findViewById(R.id.btnLensStyle)
         modeCarousel = findViewById(R.id.modeCarousel)
         lookPicker = findViewById(R.id.lookPicker)
         lensBar = findViewById(R.id.lensBar)
@@ -294,28 +298,68 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putInt("flash", flashMode).apply()
             imageCapture?.flashMode = flashMode
             updateFlashIcon()
+            tap(it)
         }
 
         btnTimer.setOnClickListener {
             timerSeconds = when (timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 }
             timerBadge.text = if (timerSeconds == 0) "" else "${timerSeconds}s"
             timerBadge.visibility = if (timerSeconds == 0) View.GONE else View.VISIBLE
-            btnTimer.alpha = if (timerSeconds == 0) 1f else 0.9f
+            markOn(btnTimer, timerSeconds > 0)
+            tap(it)
         }
 
-        findViewById<View>(R.id.btnGrid).setOnClickListener {
+        val btnGrid = findViewById<ImageButton>(R.id.btnGrid)
+        markOn(btnGrid, grid.visibility == View.VISIBLE)
+        btnGrid.setOnClickListener {
             val show = grid.visibility != View.VISIBLE
             grid.visibility = if (show) View.VISIBLE else View.GONE
             prefs.edit().putBoolean("grid", show).apply()
+            markOn(btnGrid, show)
+            tap(it)
         }
 
         btnLook.text = look.label
         btnLook.setOnClickListener {
-            lookPicker.visibility =
-                if (lookPicker.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            val open = lookPicker.visibility != View.VISIBLE
+            closePickers()
+            if (open) reveal(lookPicker)
+            tap(it)
+        }
+        btnLensStyle.setOnClickListener {
+            val open = lensBar.visibility != View.VISIBLE
+            closePickers()
+            if (open) reveal(lensBar)
+            tap(it)
         }
         buildLookPicker()
         buildLensBar()
+    }
+
+    /** A light tick for every tap on a control, like the stock camera. */
+    private fun tap(v: View) {
+        v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+    }
+
+    /** Gold icon for a quick setting that is on (grid, timer). */
+    private fun markOn(b: ImageView, on: Boolean) {
+        b.imageTintList = if (on) android.content.res.ColorStateList.valueOf(getColor(R.color.accent)) else null
+    }
+
+    /** Show a drop-down picker with a short fade and settle, rather than popping in. */
+    private fun reveal(v: View) {
+        v.animate().cancel()
+        v.alpha = 0f
+        v.scaleX = 0.96f; v.scaleY = 0.96f
+        v.visibility = View.VISIBLE
+        v.post { v.pivotX = v.width / 2f; v.pivotY = 0f }
+        v.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+    }
+
+    /** Close every drop-down picker (lens style, look, white balance). */
+    private fun closePickers() {
+        for (v in listOf(lensBar, lookPicker, wbPicker)) { v.animate().cancel(); v.alpha = 1f; v.scaleX = 1f; v.scaleY = 1f; v.visibility = View.GONE }
     }
 
     // ---------------------------------------------------------------- lens styles
@@ -326,19 +370,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildLensBar() {
         lensBar.removeAllViews()
-        lensBar.visibility = if (lensAllowed()) View.VISIBLE else View.GONE
+        if (!lensAllowed()) lensBar.visibility = View.GONE
         val active = activeLens()
-        fun chip(label: String, selected: Boolean, onClick: () -> Unit) = TextView(this).apply {
-            text = label
-            textSize = 13f
-            gravity = Gravity.CENTER
-            // At least 40 dp tall (48 dp with the bar's padding), so a finger finds it.
-            minHeight = dp(40); minWidth = dp(48)
-            setPadding(dp(12), dp(5), dp(12), dp(5))
-            setTextColor(if (selected) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
-            background = if (selected)
-                ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_chip_selected) else null
-            setOnClickListener { onClick() }
+        // The top bar chip names the lens style in use; the picker drops down from it.
+        btnLensStyle.visibility = if (lensAllowed()) View.VISIBLE else View.GONE
+        btnLensStyle.text = active?.label ?: getString(R.string.lens_style_none)
+        btnLensStyle.setTextColor(if (active != null) getColor(R.color.accent) else getColor(R.color.fg))
+        androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(btnLensStyle,
+            android.content.res.ColorStateList.valueOf(if (active != null) getColor(R.color.accent) else getColor(R.color.fg)))
+        fun chip(label: String, selected: Boolean, onClick: () -> Unit) = pickerChip(label, selected) {
+            onClick()
+            lensBar.visibility = View.GONE
         }
         lensBar.addView(chip(getString(R.string.lens_off), active == null) { setLens(null) })
         for (st in LensStyle.ALL) {
@@ -359,11 +401,19 @@ class MainActivity : AppCompatActivity() {
      * stop is remembered, and "Off" (the end of the ring) turns the blur off.
      */
     private fun updateApertureWheel() {
-        if (!lensAllowed()) {
-            apertureWheel.visibility = View.GONE
-            return
-        }
+        // Brightness on the dial: chosen with the dial button, after a tap on the viewfinder, or
+        // wherever there is no aperture (Night, Video, front camera).
+        val ev = dialEv || !lensAllowed()
+        btnDialMode.setImageResource(if (ev) R.drawable.ic_sun else R.drawable.ic_aperture)
+        btnDialMode.isEnabled = lensAllowed()
+        btnDialMode.imageAlpha = if (lensAllowed()) 255 else 140
+        btnDialMode.contentDescription = getString(if (ev) R.string.brightness else R.string.aperture)
         apertureWheel.visibility = View.VISIBLE
+        updateEvReset()
+        if (ev) { showEvDial(); return }
+        apertureWheel.labelFor = { ApertureWheel.apertureLabel(it) }
+        apertureWheel.selectedLabel = { ApertureWheel.apertureLabel(it) }
+        apertureWheel.onTouched = null
         val active = activeLens()
         if (active == null) {
             apertureWheel.dimmed = plainAperture <= 0.0
@@ -452,41 +502,31 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    /** One choice in a drop-down picker: 44 dp tall, white pill when chosen. */
+    private fun pickerChip(label: String, selected: Boolean, onClick: (View) -> Unit) = TextView(this).apply {
+        text = label
+        textSize = 14f
+        gravity = Gravity.CENTER
+        minHeight = dp(44); minWidth = dp(48)
+        setPadding(dp(14), 0, dp(14), 0)
+        setTextColor(if (selected) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
+        background = if (selected)
+            ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_chip_selected) else null
+        setOnClickListener { tap(it); onClick(it) }
+    }
+
     private fun buildLookPicker() {
         lookPicker.removeAllViews()
         for (l in Look.ALL) {
-            val chip = TextView(this).apply {
-                text = l.label
-                textSize = 14f
-                gravity = Gravity.CENTER
-                minHeight = dp(40); minWidth = dp(48)
-                setPadding(dp(14), dp(6), dp(14), dp(6))
-                val selected = l.id == look.id
-                setTextColor(if (selected) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
-                background = if (selected)
-                    ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_chip_selected) else null
-                setOnClickListener {
-                    setLook(l)
-                    lookPicker.visibility = View.GONE
-                }
-            }
-            lookPicker.addView(chip)
+            lookPicker.addView(pickerChip(l.label, l.id == look.id) {
+                setLook(l)
+                lookPicker.visibility = View.GONE
+            })
         }
         // Film recipes: opens the recipe list; the chip shows the recipe in use.
-        lookPicker.addView(TextView(this).apply {
-            val selected = look is FilmLook
-            text = getString(R.string.look_film)
-            textSize = 14f
-            gravity = Gravity.CENTER
-            minHeight = dp(40); minWidth = dp(48)
-            setPadding(dp(14), dp(6), dp(14), dp(6))
-            setTextColor(if (selected) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
-            background = if (selected)
-                ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_chip_selected) else null
-            setOnClickListener {
-                lookPicker.visibility = View.GONE
-                RecipeSheet(this@MainActivity, recipes, rawNote, onRawChanged = { bindCamera() }) { r -> setLook(FilmLook(r)) }.showPicker()
-            }
+        lookPicker.addView(pickerChip(getString(R.string.look_film), look is FilmLook) {
+            lookPicker.visibility = View.GONE
+            RecipeSheet(this@MainActivity, recipes, rawNote, onRawChanged = { bindCamera() }) { r -> setLook(FilmLook(r)) }.showPicker()
         })
         btnLook.text = look.label
     }
@@ -586,6 +626,8 @@ class MainActivity : AppCompatActivity() {
     private fun setMode(m: Mode) {
         if (m == mode || recording != null || busy) return
         mode = m
+        closePickers()
+        modeCarousel.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
         styleCarousel(animate = true)
         shutter.style = if (m == Mode.VIDEO) ShutterButton.Style.VIDEO else ShutterButton.Style.PHOTO
         btnFlash.visibility = if (m == Mode.PHOTO) View.VISIBLE else View.INVISIBLE
@@ -596,7 +638,7 @@ class MainActivity : AppCompatActivity() {
         val zp = zoomChips.layoutParams as ConstraintLayout.LayoutParams
         if (m == Mode.VIDEO) {
             zp.bottomToBottom = ConstraintLayout.LayoutParams.UNSET
-            zp.bottomToTop = R.id.modeStrip
+            zp.bottomToTop = R.id.dialRow
         } else {
             zp.bottomToTop = ConstraintLayout.LayoutParams.UNSET
             zp.bottomToBottom = R.id.preview
@@ -990,10 +1032,11 @@ class MainActivity : AppCompatActivity() {
                 tag = stop
                 textSize = 13f
                 gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(44), dp(40)).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                     marginStart = dp(2); marginEnd = dp(2)
                 }
-                setOnClickListener { goToZoom(stop) }
+                rotation = iconDegrees
+                setOnClickListener { tap(it); goToZoom(stop) }
             }
             zoomChips.addView(tv)
         }
@@ -1025,6 +1068,11 @@ class MainActivity : AppCompatActivity() {
             val tv = zoomChips.getChildAt(i) as TextView
             val stop = tv.tag as Float
             val isActive = tv === active
+            if (isActive && tv.background == null) {
+                // The chosen chip settles in with a small pop.
+                tv.scaleX = 0.85f; tv.scaleY = 0.85f
+                tv.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+            }
             tv.text = if (isActive) formatZoom(ratio) + "×" else formatZoom(stop)
             tv.setTextColor(if (isActive) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
             tv.background = if (isActive)
@@ -1068,9 +1116,8 @@ class MainActivity : AppCompatActivity() {
             override fun onSingleTapUp(e: MotionEvent): Boolean {
                 // A tap on the viewfinder first closes whatever menu is open, like the stock app.
                 val panel = findViewById<View>(R.id.quickPanel)
-                if (lookPicker.visibility == View.VISIBLE || wbPicker.visibility == View.VISIBLE || panel.visibility == View.VISIBLE) {
-                    lookPicker.visibility = View.GONE
-                    wbPicker.visibility = View.GONE
+                if (lookPicker.visibility == View.VISIBLE || wbPicker.visibility == View.VISIBLE || lensBar.visibility == View.VISIBLE || panel.visibility == View.VISIBLE) {
+                    closePickers()
                     if (panel.visibility == View.VISIBLE) {
                         panel.visibility = View.GONE
                         findViewById<View>(R.id.btnMore).animate().rotation(0f).setDuration(180).start()
@@ -1119,18 +1166,76 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- exposure
 
+    /** The dial shows brightness (true) or the aperture. */
+    private var dialEv = false
+    /** The dial went to brightness by itself after a viewfinder tap, and goes back to the aperture after a pause. */
+    private var dialEvTemporary = false
+
     private fun setupExposure() {
-        exposureSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar, progress: Int, fromUser: Boolean) {
-                if (!fromUser) return
-                val cam = camera ?: return
-                val range = cam.cameraInfo.exposureState.exposureCompensationRange
-                cam.cameraControl.setExposureCompensationIndex(range.lower + progress)
-                showExposureBar()
-            }
-            override fun onStartTrackingTouch(s: SeekBar) {}
-            override fun onStopTrackingTouch(s: SeekBar) {}
-        })
+        btnDialMode.setOnClickListener {
+            dialEv = !dialEv
+            dialEvTemporary = false
+            hideExposureJob?.cancel()
+            tap(it)
+            crossfadeDial { updateApertureWheel() }
+        }
+        btnEvReset.setOnClickListener {
+            setEv(0.0)
+            tap(it)
+            if (dialEv || !lensAllowed()) showEvDial()
+        }
+    }
+
+    /** A quick fade of the dial while it changes what it sets. */
+    private fun crossfadeDial(change: () -> Unit) {
+        apertureWheel.animate().cancel()
+        apertureWheel.animate().alpha(0f).setDuration(90).withEndAction {
+            change()
+            apertureWheel.animate().alpha(1f).setDuration(140).start()
+        }.start()
+    }
+
+    /** Brightness stops on the dial: thirds of a stop, at most ±3, within what the camera offers. */
+    private fun showEvDial() {
+        val st = camera?.cameraInfo?.exposureState
+        apertureWheel.dimmed = false
+        if (st == null || !st.isExposureCompensationSupported) {
+            apertureWheel.setStops(emptyList(), 0.0)
+            return
+        }
+        val step = st.exposureCompensationStep.toDouble()
+        val lo = maxOf(st.exposureCompensationRange.lower * step, -3.0)
+        val hi = minOf(st.exposureCompensationRange.upper * step, 3.0)
+        val stops = (kotlin.math.ceil(lo * 3 - 1e-6).toInt()..kotlin.math.floor(hi * 3 + 1e-6).toInt()).map { it / 3.0 }
+        apertureWheel.labelFor = { v -> if (kotlin.math.abs(v - Math.round(v)) < 1e-6) ApertureWheel.evLabel(v) else null }
+        apertureWheel.selectedLabel = { ApertureWheel.evLabel(it) }
+        apertureWheel.setStops(stops, evShown, spacingDp = 22f)
+        apertureWheel.onTouched = { keepEvDial() }
+        apertureWheel.onChange = { v -> setEv(v); keepEvDial() }
+    }
+
+    private fun setEv(v: Double) {
+        val st = camera?.cameraInfo?.exposureState ?: return
+        if (!st.isExposureCompensationSupported) return
+        val step = st.exposureCompensationStep.toDouble()
+        val index = Math.round(v / step).toInt().coerceIn(st.exposureCompensationRange.lower, st.exposureCompensationRange.upper)
+        camera?.cameraControl?.setExposureCompensationIndex(index)
+        evShown = index * step
+        updateEvReset()
+    }
+
+    /** The brightness set on the dial (stops), as last asked for. */
+    private var evShown = 0.0
+
+    /** The small readout right of the dial: the brightness when it isn't 0 (tap it for 0). */
+    private fun updateEvReset() {
+        val ev = evShown
+        val show = kotlin.math.abs(ev) > 1e-3
+        btnEvReset.text = if (show) ApertureWheel.evLabel(ev) else ""
+        btnEvReset.visibility = if (show) View.VISIBLE else View.INVISIBLE
+        val sun = if (show && !(dialEv || !lensAllowed())) R.drawable.ic_sun else 0
+        btnEvReset.setCompoundDrawablesRelativeWithIntrinsicBounds(0, sun, 0, 0)
+        btnEvReset.compoundDrawablePadding = 0
     }
 
     /** The brightness slider's setting in stops (0 when untouched or not offered). */
@@ -1160,23 +1265,36 @@ class MainActivity : AppCompatActivity() {
     private fun resetExposure() {
         val cam = camera ?: return
         val state = cam.cameraInfo.exposureState
-        if (!state.isExposureCompensationSupported) {
-            exposureSeek.isEnabled = false
-            return
-        }
-        val range = state.exposureCompensationRange
-        exposureSeek.isEnabled = true
-        exposureSeek.max = range.upper - range.lower
-        exposureSeek.progress = -range.lower
+        if (!state.isExposureCompensationSupported) return
         cam.cameraControl.setExposureCompensationIndex(0)
+        evShown = 0.0
+        updateEvReset()
+        if (dialEv || !lensAllowed()) showEvDial()
     }
 
+    /**
+     * After a tap on the viewfinder the dial sets the brightness (Darath: no slider over the photo).
+     * If it was on the aperture it goes back there 4 s after the last touch.
+     */
     private fun showExposureBar() {
-        exposureBar.visibility = View.VISIBLE
+        if (lensAllowed() && !dialEv) {
+            dialEv = true
+            dialEvTemporary = true
+            crossfadeDial { updateApertureWheel() }
+        }
+        keepEvDial()
+    }
+
+    private fun keepEvDial() {
         hideExposureJob?.cancel()
+        if (!dialEvTemporary) return
         hideExposureJob = lifecycleScope.launch {
             delay(4000)
-            exposureBar.visibility = View.GONE
+            if (dialEvTemporary) {
+                dialEv = false
+                dialEvTemporary = false
+                crossfadeDial { updateApertureWheel() }
+            }
         }
     }
 
@@ -2409,6 +2527,9 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    /** Icons and short labels turn upright when the phone is held sideways (landscape). */
+    private var iconDegrees = 0f
+
     private fun rotateIcons(rotation: Int) {
         val deg = when (rotation) {
             Surface.ROTATION_90 -> 90f
@@ -2416,8 +2537,23 @@ class MainActivity : AppCompatActivity() {
             Surface.ROTATION_270 -> -90f
             else -> 0f
         }
-        listOf<View>(btnFlash, btnTimer, findViewById(R.id.btnGrid), thumbnail, zoomChips)
-            .forEach { it.animate().rotation(if (it === zoomChips) 0f else deg).setDuration(250).start() }
+        iconDegrees = deg
+        val views = mutableListOf<View>(
+            findViewById(R.id.btnSettings), btnFlash, btnTimer, findViewById(R.id.btnGrid), btnWb, btnRes,
+            findViewById(R.id.btnCurve), findViewById(R.id.btnColour), btnHdr, btnRich,
+            thumbnail, findViewById(R.id.btnSwitch), btnDialMode, btnEvReset,
+        )
+        for (i in 0 until zoomChips.childCount) views += zoomChips.getChildAt(i)
+        views.forEach { it.animate().rotation(deg).setDuration(250).start() }
+    }
+
+    /** For the end-to-end test: act as if the phone turned to [rotation] (no sensor on the emulator). */
+    @androidx.annotation.VisibleForTesting
+    fun simulateRotation(rotation: Int) {
+        currentRotation = rotation
+        imageCapture?.targetRotation = rotation
+        if (recording == null) videoCapture?.targetRotation = rotation
+        rotateIcons(rotation)
     }
 
     // ---------------------------------------------------------------- updates
@@ -2436,6 +2572,8 @@ class MainActivity : AppCompatActivity() {
         val shift = belowLens - dp(56)
         if (lookPicker.translationY != shift) lookPicker.translationY = shift
         if (wbPicker.translationY != shift) wbPicker.translationY = shift
+        // The grid stops short of whatever now sits on the viewfinder.
+        if (grid.visibility == View.VISIBLE) grid.invalidate()
     }
 
     /** Darath's tone curve (quick settings, remembered); the moody default until changed. */
@@ -2527,10 +2665,12 @@ class MainActivity : AppCompatActivity() {
             bottomMargin = dp(4)
         })
         curvePanel = card
+        coverControls(true)
+        reveal(card)
     }
 
     private fun closeCurveEditor() {
-        curvePanel?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        curvePanel?.let { (it.parent as? ViewGroup)?.removeView(it); coverControls(false) }
         curvePanel = null
     }
 
@@ -2590,8 +2730,9 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(dp(84), ViewGroup.LayoutParams.WRAP_CONTENT)
             }
             val value = TextView(this).apply {
-                textSize = 13f; setTextColor(0xCCFFFFFF.toInt()); gravity = Gravity.END
-                layoutParams = LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.WRAP_CONTENT)
+                textSize = 13f; setTextColor(0xCCFFFFFF.toInt()); gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                minHeight = dp(44)
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
             }
             val bar = android.widget.SeekBar(this).apply {
                 max = 200
@@ -2642,13 +2783,14 @@ class MainActivity : AppCompatActivity() {
             swatches.removeAllViews()
             for (i in 0 until 8) {
                 swatches.addView(View(this).apply {
-                    background = android.graphics.drawable.GradientDrawable().apply {
+                    // A 32 dp dot inside a 44 dp touch target.
+                    background = android.graphics.drawable.InsetDrawable(android.graphics.drawable.GradientDrawable().apply {
                         shape = android.graphics.drawable.GradientDrawable.OVAL
                         setColor(ColourAdjust.BAND_SWATCHES[i])
                         if (i == band) setStroke(dp(3), 0xFFFFFFFF.toInt())
-                    }
+                    }, dp(6))
                     contentDescription = ColourAdjust.BAND_NAMES[i]
-                    layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(5); marginEnd = dp(5) }
+                    layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
                     setOnClickListener { band = i; fill() }
                 })
             }
@@ -2730,10 +2872,12 @@ class MainActivity : AppCompatActivity() {
             bottomMargin = dp(4)
         })
         colourPanel = card
+        coverControls(true)
+        reveal(card)
     }
 
     private fun closeColourPanel() {
-        colourPanel?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        colourPanel?.let { (it.parent as? ViewGroup)?.removeView(it); coverControls(false) }
         colourPanel = null
     }
 
@@ -2745,9 +2889,10 @@ class MainActivity : AppCompatActivity() {
         val more = findViewById<View>(R.id.btnMore)
         more.setOnClickListener {
             val open = panel.visibility != View.VISIBLE
-            panel.visibility = if (open) View.VISIBLE else View.GONE
+            closePickers()
+            if (open) reveal(panel) else panel.visibility = View.GONE
             more.animate().rotation(if (open) 180f else 0f).setDuration(180).start()
-            if (open) lookPicker.visibility = View.GONE
+            tap(it)
         }
     }
 
@@ -2878,6 +3023,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun cam0() = camera
+
+    /** For the end-to-end test (brightness dial check). */
+    @androidx.annotation.VisibleForTesting
+    fun cameraForTests(): Camera? = camera
+
+    /**
+     * The curve and colour cards cover the dial and the zoom pill: hide those while a card is open
+     * so nothing peeks out from under it or catches a stray tap.
+     */
+    private fun coverControls(covered: Boolean) {
+        dialRow.visibility = if (covered) View.INVISIBLE else View.VISIBLE
+        zoomChips.visibility = when {
+            covered -> View.INVISIBLE
+            activeLens() == null && zoomChips.childCount > 1 -> View.VISIBLE
+            else -> View.GONE
+        }
+    }
 
     /** Time for a manual exposure to reach the sensor: two frames of it, at least 150 ms. */
     private fun settleMs(): Long = maxOf(150L, (manualNight?.first ?: 0L) / 1_000_000 * 2 + 100)
@@ -3014,8 +3176,9 @@ class MainActivity : AppCompatActivity() {
         btnWb.setOnClickListener {
             if (wbPicker.visibility == View.VISIBLE) { wbPicker.visibility = View.GONE; return@setOnClickListener }
             buildWbPicker()
-            lookPicker.visibility = View.GONE
-            wbPicker.visibility = View.VISIBLE
+            closePickers()
+            reveal(wbPicker)
+            tap(it)
         }
     }
 
@@ -3031,16 +3194,8 @@ class MainActivity : AppCompatActivity() {
         for ((m, label) in wbModes) {
             if (available != null && m !in available) continue
             val selected = m == wbMode
-            wbPicker.addView(TextView(this).apply {
-                text = label
-                textSize = 14f
-                gravity = Gravity.CENTER
-                minHeight = dp(40); minWidth = dp(44)
-                setPadding(dp(10), dp(6), dp(10), dp(6))
-                setTextColor(if (selected) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
-                background = if (selected)
-                    ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_chip_selected) else null
-                setOnClickListener {
+            wbPicker.addView(pickerChip(label, selected) {
+                run {
                     wbMode = m
                     prefs.edit().putInt("wb", m).apply()
                     btnWb.text = label

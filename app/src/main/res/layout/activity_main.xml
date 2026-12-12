@@ -13,7 +13,7 @@
         android:layout_height="56dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="18dp"
+        android:paddingHorizontal="10dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
@@ -36,36 +36,37 @@
             android:contentDescription="More settings"
             android:src="@drawable/ic_expand" />
 
-        <!-- The look chip takes whatever room is left and shortens its label rather than spilling off-screen. -->
-        <FrameLayout
+        <!-- Lens style and look chips share whatever room is left; each shortens its label rather than spilling off-screen. -->
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="48dp"
-            android:layout_weight="1">
+            android:layout_weight="1"
+            android:gravity="end|center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnLensStyle"
+                style="@style/TopChip"
+                android:contentDescription="@string/lens_style"
+                android:maxWidth="150dp"
+                app:drawableStartCompat="@drawable/ic_aperture" />
 
             <TextView
                 android:id="@+id/btnLook"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_gravity="end|center_vertical"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:background="@drawable/bg_chip_inset"
+                style="@style/TopChip"
+                android:layout_marginStart="6dp"
                 android:contentDescription="@string/look"
-                android:drawablePadding="6dp"
-                android:gravity="center"
-                android:paddingHorizontal="14dp"
-                android:textColor="@color/fg"
-                android:textSize="14sp"
+                android:maxWidth="150dp"
                 app:drawableStartCompat="@drawable/ic_palette" />
-        </FrameLayout>
+        </LinearLayout>
     </LinearLayout>
 
     <!-- Quick settings drop-down (chevron in the top bar): timer, grid, white balance, size, curve, colour, HDR, Rich. -->
     <LinearLayout
         android:id="@+id/quickPanel"
         android:layout_width="0dp"
-        android:layout_height="56dp"
-        android:background="#CC000000"
+        android:layout_height="60dp"
+        android:background="@drawable/bg_quick"
         android:elevation="4dp"
         android:gravity="center"
         android:orientation="horizontal"
@@ -313,15 +314,17 @@
         app:layout_constraintStart_toStartOf="@id/preview"
         app:layout_constraintTop_toTopOf="@id/preview" />
 
-    <!-- Lens style: off, or a simulated fast prime with its aperture -->
+    <!-- Lens style picker (off, or a simulated fast prime), opened from the top bar chip -->
     <LinearLayout
         android:id="@+id/lensBar"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:background="@drawable/bg_chip"
+        android:background="@drawable/bg_panel"
+        android:elevation="6dp"
         android:orientation="horizontal"
         android:padding="4dp"
+        android:visibility="gone"
         app:layout_constraintEnd_toEndOf="@id/preview"
         app:layout_constraintStart_toStartOf="@id/preview"
         app:layout_constraintTop_toTopOf="@id/preview" />
@@ -332,7 +335,8 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="56dp"
-        android:background="@drawable/bg_chip"
+        android:background="@drawable/bg_panel"
+        android:elevation="6dp"
         android:orientation="horizontal"
         android:padding="4dp"
         android:visibility="gone"
@@ -346,7 +350,8 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="56dp"
-        android:background="@drawable/bg_chip"
+        android:background="@drawable/bg_panel"
+        android:elevation="6dp"
         android:orientation="horizontal"
         android:padding="4dp"
         android:visibility="gone"
@@ -354,44 +359,13 @@
         app:layout_constraintStart_toStartOf="@id/preview"
         app:layout_constraintTop_toTopOf="@id/preview" />
 
-    <!-- Brightness slider, shown after tapping the viewfinder -->
-    <LinearLayout
-        android:id="@+id/exposureBar"
-        android:layout_width="0dp"
-        android:layout_height="44dp"
-        android:layout_marginHorizontal="48dp"
-        android:layout_marginBottom="8dp"
-        android:background="@drawable/bg_chip"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:visibility="gone"
-        app:layout_constraintBottom_toTopOf="@id/zoomChips"
-        app:layout_constraintEnd_toEndOf="@id/preview"
-        app:layout_constraintStart_toStartOf="@id/preview">
-
-        <ImageView
-            android:layout_width="20dp"
-            android:layout_height="20dp"
-            android:contentDescription="@string/brightness"
-            android:src="@drawable/ic_sun" />
-
-        <SeekBar
-            android:id="@+id/exposureSeek"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:progressBackgroundTint="#80FFFFFF"
-            android:progressTint="@color/fg"
-            android:thumbTint="@color/fg" />
-    </LinearLayout>
-
     <LinearLayout
         android:id="@+id/zoomChips"
         android:layout_width="wrap_content"
-        android:layout_height="48dp"
+        android:layout_height="52dp"
         android:layout_marginBottom="14dp"
-        android:background="@drawable/bg_chip"
+        android:background="@drawable/bg_panel"
+        android:elevation="2dp"
         android:gravity="center"
         android:orientation="horizontal"
         android:paddingHorizontal="4dp"
@@ -399,16 +373,47 @@
         app:layout_constraintEnd_toEndOf="@id/preview"
         app:layout_constraintStart_toStartOf="@id/preview" />
 
-    <!-- Aperture ring, just above the mode carousel and shutter -->
-    <app.tono.camera.ApertureWheel
-        android:id="@+id/apertureWheel"
+    <!-- Control dial, between the viewfinder and the mode carousel: aperture or brightness.
+         The button on the left switches what the dial sets (brightness only where there is no aperture). -->
+    <LinearLayout
+        android:id="@+id/dialRow"
         android:layout_width="0dp"
-        android:layout_height="44dp"
-        android:layout_marginHorizontal="40dp"
-        android:contentDescription="@string/aperture"
+        android:layout_height="48dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
         app:layout_constraintBottom_toTopOf="@id/modeStrip"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent" />
+        app:layout_constraintStart_toStartOf="parent">
+
+        <ImageButton
+            android:id="@+id/btnDialMode"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/dial_mode"
+            android:scaleType="center"
+            android:src="@drawable/ic_aperture" />
+
+        <app.tono.camera.ApertureWheel
+            android:id="@+id/apertureWheel"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:contentDescription="@string/aperture" />
+
+        <!-- Shows the brightness when it isn't 0; tap to put it back. Keeps the dial centred. -->
+        <TextView
+            android:id="@+id/btnEvReset"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/brightness_reset"
+            android:gravity="center"
+            android:textColor="@color/accent"
+            android:textSize="12sp"
+            android:visibility="invisible" />
+    </LinearLayout>
 
     <!-- Mode carousel -->
     <FrameLayout
