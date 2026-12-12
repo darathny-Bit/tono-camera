@@ -805,7 +805,9 @@ class EndToEndTest {
         ctx.getSharedPreferences("tono_recipes", Context.MODE_PRIVATE).edit().putBoolean("raw", false).commit()
         launch { it.putInt("resLevel", 0).putString("look", "film") }; lockedShot("film-jpeg"); close()
         ctx.getSharedPreferences("tono_recipes", Context.MODE_PRIVATE).edit().putBoolean("raw", true).commit()
-        // Zoom: the 2x chip on the main camera, then lock.
+        // The look is a saved setting too: back to the default for the zoom, flash and metering shots.
+        prefs.edit().remove("look").commit()
+        // Zoom: the longest chip on the main camera, then lock.
         launch { it.putInt("resLevel", 0) }
         var chips = 0
         onUi { a -> chips = a.findViewById<ViewGroup>(R.id.zoomChips).childCount }
