@@ -319,7 +319,7 @@ object RawStackDeveloper {
             dynamicRange = if (softHighlights) FilmRecipe.DynamicRange.DR400 else FilmRecipe.DynamicRange.DR200,
         )
         // Without colour clean-up (50 MP), Malvar gives fewer false colours than the edge-directed demosaic.
-        return RawDeveloper(raw, recipe, 1.0, targetMeanLog, chroma, directional = chroma && Tuning.directionalDemosaic, blackPoint = true, darkMaxStops = darkMaxStops, evBias = evBias, holdHighlights = holdHighlights, chromaRadius = chromaRadius, maxMeanLog = maxMeanLog, sampleZoom = sampleZoom)
+        return RawDeveloper(raw, recipe, 1.0, targetMeanLog, chroma, directional = chroma && Tuning.directionalDemosaic, blackPoint = true, darkMaxStops = darkMaxStops, evBias = evBias, holdHighlights = holdHighlights, chromaRadius = chromaRadius, maxMeanLog = maxMeanLog, sampleZoom = sampleZoom, exactTarget = targetMeanLog != null)
     }
 
     /**
