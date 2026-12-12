@@ -61,6 +61,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
           disable-animations: true
           script: |
+            adb shell settings put global hide_error_dialogs 1 || true
             adb install -r -g app/build/outputs/apk/release/*.apk
             adb install -r -g app/build/outputs/apk/androidTest/release/*.apk
             adb logcat -c

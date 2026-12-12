@@ -118,7 +118,29 @@ class EndToEndTest {
         assertFalse("Tono closed ($where)", finishing)
     }
 
+    /** The emulator sometimes shows a system "isn't responding" dialog (Pixel Launcher): press Wait so it isn't in the screenshot. */
+    private fun dismissSystemDialogs() {
+        try {
+            val ua = inst.uiAutomation
+            val info = ua.serviceInfo
+            if (info.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS == 0) {
+                info.flags = info.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                ua.serviceInfo = info
+            }
+            for (w in ua.windows) {
+                val root = w.root ?: continue
+                if (root.findAccessibilityNodeInfosByText("isn't responding").isNullOrEmpty()) continue
+                var node = root.findAccessibilityNodeInfosByText("Wait").firstOrNull() ?: continue
+                while (!node.isClickable) node = node.parent ?: break
+                node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+                Log.i(TAG, "pressed Wait on a system dialog")
+                Thread.sleep(500)
+            }
+        } catch (t: Throwable) { Log.w(TAG, "dialog check", t) }
+    }
+
     private fun screenshot(name: String) {
+        dismissSystemDialogs()
         try {
             val bmp = inst.uiAutomation.takeScreenshot() ?: return
             File(outDir, "screen-$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
