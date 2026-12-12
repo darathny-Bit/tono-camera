@@ -1,0 +1,454 @@
+12-12 20:08:34.686 D/AndroidRuntime( 3602): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-12 20:08:34.691 I/AndroidRuntime( 3602): Using default boot image
+12-12 20:08:34.691 I/AndroidRuntime( 3602): Leaving lock profiling enabled
+12-12 20:08:34.797 D/AndroidRuntime( 3602): Calling main entry com.android.commands.am.Am
+12-12 20:08:37.306 D/CameraX ( 3640): QuirkSettings from app metadata: null
+12-12 20:08:37.306 D/CameraX ( 3640): QuirkSettings by default: QuirkSettings{enabledWhenDeviceHasQuirk=true, forceEnabledQuirks=[], forceDisabledQuirks=[]}
+12-12 20:08:37.334 D/CXCP    ( 3640): Camera2DeviceCache: Expected minimum camera count = 2
+12-12 20:08:38.345 I/Tono    ( 3640): Back cameras: [1.0]
+12-12 20:08:38.398 W/Tono    ( 3640): Bind with preview stabilisation failed, retrying without
+12-12 20:08:38.398 W/Tono    ( 3640): java.lang.IllegalArgumentException: androidx.camera.core.internal.CameraUseCaseAdapter$CameraException: java.lang.IllegalArgumentException: No supported surface combination is found for camera device - Id : 0. May be attempting to bind too many use cases. Existing surfaces: []. New configs: [androidx.camera.core.impl.PreviewConfig@d919213, androidx.camera.core.impl.ImageCaptureConfig@c766e49]. GroupableFeature settings: FeatureSettings(cameraMode=0, requiredMaxBitDepth=8, hasVideoCapture=false, videoStabilization=PREVIEW, isUltraHdrOn=false, isHighSpeedOn=false, isFeatureComboInvocation=false, requiresFeatureComboQuery=false, targetFpsRange=[0, 0], isStrictFpsRequired=false).
+12-12 20:08:38.398 W/Tono    ( 3640): 	at androidx.camera.lifecycle.LifecycleCameraRepository.bindToLifecycleCamera(LifecycleCameraRepository.java:402)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at androidx.camera.lifecycle.LifecycleCameraProviderImpl.bindToLifecycleInternal(LifecycleCameraProviderImpl.kt:849)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at androidx.camera.lifecycle.LifecycleCameraProviderImpl.bindToLifecycleInternal$default(LifecycleCameraProviderImpl.kt:739)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at androidx.camera.lifecycle.LifecycleCameraProviderImpl.bindToLifecycle(LifecycleCameraProviderImpl.kt:429)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at androidx.camera.lifecycle.ProcessCameraProvider.bindToLifecycle(ProcessCameraProvider.kt:231)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at app.tono.camera.MainActivity.bindCamera(MainActivity.kt:806)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at app.tono.camera.MainActivity.bindCamera$default(MainActivity.kt:693)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at app.tono.camera.MainActivity.startCamera$lambda$36(MainActivity.kt:668)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at app.tono.camera.MainActivity$$ExternalSyntheticLambda84.run(D8$$SyntheticClass:0)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at android.os.Handler.handleCallback(Handler.java:958)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at android.os.Handler.dispatchMessage(Handler.java:99)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at android.os.Looper.loopOnce(Looper.java:205)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at android.os.Looper.loop(Looper.java:294)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at android.app.ActivityThread.main(ActivityThread.java:8177)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at java.lang.reflect.Method.invoke(Native Method)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:552)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:971)
+12-12 20:08:38.398 W/Tono    ( 3640): Caused by: androidx.camera.core.internal.CameraUseCaseAdapter$CameraException: java.lang.IllegalArgumentException: No supported surface combination is found for camera device - Id : 0. May be attempting to bind too many use cases. Existing surfaces: []. New configs: [androidx.camera.core.impl.PreviewConfig@d919213, androidx.camera.core.impl.ImageCaptureConfig@c766e49]. GroupableFeature settings: FeatureSettings(cameraMode=0, requiredMaxBitDepth=8, hasVideoCapture=false, videoStabilization=PREVIEW, isUltraHdrOn=false, isHighSpeedOn=false, isFeatureComboInvocation=false, requiresFeatureComboQuery=false, targetFpsRange=[0, 0], isStrictFpsRequired=false).
+12-12 20:08:38.398 W/Tono    ( 3640): 	at androidx.camera.core.internal.CameraUseCaseAdapter.addUseCases(CameraUseCaseAdapter.java:432)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at androidx.camera.lifecycle.LifecycleCamera.bind(LifecycleCamera.java:309)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at androidx.camera.lifecycle.LifecycleCameraRepository.bindToLifecycleCamera(LifecycleCameraRepository.java:400)
+12-12 20:08:38.398 W/Tono    ( 3640): 	... 16 more
+12-12 20:08:38.398 W/Tono    ( 3640): Caused by: java.lang.IllegalArgumentException: No supported surface combination is found for camera device - Id : 0. May be attempting to bind too many use cases. Existing surfaces: []. New configs: [androidx.camera.core.impl.PreviewConfig@d919213, androidx.camera.core.impl.ImageCaptureConfig@c766e49]. GroupableFeature settings: FeatureSettings(cameraMode=0, requiredMaxBitDepth=8, hasVideoCapture=false, videoStabilization=PREVIEW, isUltraHdrOn=false, isHighSpeedOn=false, isFeatureComboInvocation=false, requiresFeatureComboQuery=false, targetFpsRange=[0, 0], isStrictFpsRequired=false).
+12-12 20:08:38.398 W/Tono    ( 3640): 	at androidx.camera.camera2.adapter.SupportedSurfaceCombination.resolveSpecsBySettings(SupportedSurfaceCombination.kt:653)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at androidx.camera.camera2.adapter.SupportedSurfaceCombination.resolveSpecsByCheckingMethod(SupportedSurfaceCombination.kt:562)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at androidx.camera.camera2.adapter.SupportedSurfaceCombination.getSuggestedStreamSpecifications(SupportedSurfaceCombination.kt:516)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at androidx.camera.camera2.adapter.CameraSurfaceAdapter.getSuggestedStreamSpecs(CameraSurfaceAdapter.kt:254)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at androidx.camera.core.internal.StreamSpecsCalculatorImpl.calculateSuggestedStreamSpecsForNewUseCases(StreamSpecsCalculator.kt:293)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at androidx.camera.core.internal.StreamSpecsCalculatorImpl.calculateSuggestedStreamSpecs(StreamSpecsCalculator.kt:158)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at androidx.camera.core.internal.CameraUseCaseAdapter.calculateAndValidateUseCases(CameraUseCaseAdapter.java:561)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at androidx.camera.core.internal.CameraUseCaseAdapter.calculateAndValidateUseCases(CameraUseCaseAdapter.java:593)
+12-12 20:08:38.398 W/Tono    ( 3640): 	at androidx.camera.core.internal.CameraUseCaseAdapter.addUseCases(CameraUseCaseAdapter.java:425)
+12-12 20:08:38.398 W/Tono    ( 3640): 	... 18 more
+12-12 20:08:38.459 D/Preview ( 3640): onSuggestedStreamSpecUpdated: primaryStreamSpec = StreamSpec{resolution=1024x768, originalConfiguredResolution=1024x768, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@510e062, zslDisabled=false}, secondaryStreamSpec null
+12-12 20:08:38.469 D/ImageCapture( 3640): onSuggestedStreamSpecUpdated: primaryStreamSpec = StreamSpec{resolution=1856x1392, originalConfiguredResolution=1856x1392, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@a4df755, zslDisabled=false}, secondaryStreamSpec null
+12-12 20:08:38.470 D/ImageCapture( 3640): createPipeline(cameraId: 0, streamSpec: StreamSpec{resolution=1856x1392, originalConfiguredResolution=1856x1392, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@a4df755, zslDisabled=false})
+12-12 20:08:38.573 D/CXCP    ( 3640): PruningProcessingQueue: Pruning [RequestOpen(virtualCamera=VirtualCamera-1, sharedCameraIds=[], graphListener=GraphProcessor(cameraGraph: CameraGraph-1), isPrewarm=false, isForegroundObserver=androidx.camera.camera2.pipe.compat.Camera2CameraController$$ExternalSyntheticLambda1@423c27d)]
+12-12 20:08:38.581 D/CXCP    ( 3640): PruningProcessingQueue: Processing RequestOpen(virtualCamera=VirtualCamera-1, sharedCameraIds=[], graphListener=GraphProcessor(cameraGraph: CameraGraph-1), isPrewarm=false, isForegroundObserver=androidx.camera.camera2.pipe.compat.Camera2CameraController$$ExternalSyntheticLambda1@423c27d)
+12-12 20:08:38.582 D/CXCP    ( 3640): Camera2DeviceManagerImpl#processRequestOpen(CameraId-0)
+12-12 20:08:38.588 D/CXCP    ( 3640): Started Camera2CameraController(CameraGraph-1)
+12-12 20:08:38.630 I/Camera2ClientBase(  459): Camera 0: Opened. Client: app.tono.camera (PID 3640, UID 10192)
+12-12 20:08:38.630 I/CameraService(  459): makeClient: Camera2 API, override to portrait 1
+12-12 20:08:38.642 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:08:38.679 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:08:38.881 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:08:38.936 I/Tono    ( 3640): Full-sensor: camera 0 uhr=false; physical: none -> not available
+12-12 20:08:38.936 I/Tono    ( 3640): Photo size 1856x1392 (hiRes wanted false)
+12-12 20:08:38.936 I/Tono    ( 3640): Zoom range 1.0..10.0 lens=MAIN stops=[1.0, 2.0, 5.0]
+12-12 20:08:39.124 I/Tono    ( 3640): Night extension available: false
+12-12 20:08:40.182 D/CXCP    ( 3640): GraphRequestProcessor-1 submitting Camera2CaptureSequence-1
+12-12 20:08:40.189 D/CXCP    ( 3640): GraphRequestProcessor-1 submitted Camera2CaptureSequence-1
+12-12 20:08:40.189 D/CXCP    ( 3640): GraphRequestProcessor-1 submitting Camera2CaptureSequence-2
+12-12 20:08:40.190 D/CXCP    ( 3640): GraphRequestProcessor-1 submitted Camera2CaptureSequence-2
+12-12 20:08:40.191 D/CXCP    ( 3640): GraphRequestProcessor-1 submitting Camera2CaptureSequence-3
+12-12 20:08:40.193 D/CXCP    ( 3640): GraphRequestProcessor-1 submitted Camera2CaptureSequence-3
+12-12 20:08:40.574 D/CXCP    ( 3640): GraphRequestProcessor-1 submitting Camera2CaptureSequence-4
+12-12 20:08:40.599 D/CXCP    ( 3640): GraphRequestProcessor-1 submitted Camera2CaptureSequence-4
+12-12 20:08:44.420 D/CXCP    ( 3640): GraphRequestProcessor-1 submitting Camera2CaptureSequence-5
+12-12 20:08:44.430 D/CXCP    ( 3640): GraphRequestProcessor-1 submitted Camera2CaptureSequence-5
+12-12 20:08:48.514 D/CXCP    ( 3640): GraphRequestProcessor-1 submitting Camera2CaptureSequence-6
+12-12 20:08:48.514 D/CXCP    ( 3640): GraphRequestProcessor-1 submitted Camera2CaptureSequence-6
+12-12 20:08:48.782 I/TonoDepth( 3640): model loaded on the CPU in 4374 ms
+12-12 20:08:51.521 D/CXCP    ( 3640): GraphRequestProcessor-1 submitting Camera2CaptureSequence-7
+12-12 20:08:51.522 D/CXCP    ( 3640): GraphRequestProcessor-1 submitted Camera2CaptureSequence-7
+12-12 20:08:54.415 D/CXCP    ( 3640): GraphRequestProcessor-1 submitting Camera2CaptureSequence-8
+12-12 20:08:54.475 D/CXCP    ( 3640): GraphRequestProcessor-1 submitted Camera2CaptureSequence-8
+12-12 20:09:00.866 I/TonoE2E ( 3640): | layout-photo-lens | ok | no small targets, overlaps or cut text |
+12-12 20:09:03.790 D/CXCP    ( 3640): Closed Camera2CameraController(CameraGraph-1)
+12-12 20:09:03.904 D/CXCP    ( 3640): Camera2CaptureSequenceProcessor-1#stopRepeating
+12-12 20:09:03.917 D/CXCP    ( 3640): Camera2CaptureSequenceProcessor-1#abortCaptures
+12-12 20:09:04.062 D/CXCP    ( 3640): Camera2CameraController(CameraGraph-1) is closed
+12-12 20:09:04.063 D/CXCP    ( 3640): Camera2CameraController(CameraGraph-1) finalized
+12-12 20:09:05.066 D/CXCP    ( 3640): Camera2DeviceManagerImpl#processRequestClose(CameraId-0)
+12-12 20:09:05.069 D/Camera2ClientBase(  459): Camera 0: start to disconnect
+12-12 20:09:05.069 D/Camera2ClientBase(  459): Camera 0: serializationLock acquired
+12-12 20:09:05.069 D/Camera2ClientBase(  459): Camera 0: Shutting down
+12-12 20:09:05.069 D/Camera2ClientBase(  459): Camera 0: start to cacheDump
+12-12 20:09:21.808 I/Tono    ( 3640): Back cameras: [1.0]
+12-12 20:09:21.861 D/Preview ( 3640): onSuggestedStreamSpecUpdated: primaryStreamSpec = StreamSpec{resolution=1024x768, originalConfiguredResolution=1024x768, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@7b18d8d, zslDisabled=false}, secondaryStreamSpec null
+12-12 20:09:21.882 D/ImageCapture( 3640): onSuggestedStreamSpecUpdated: primaryStreamSpec = StreamSpec{resolution=1856x1392, originalConfiguredResolution=1856x1392, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@8cf2dec, zslDisabled=false}, secondaryStreamSpec null
+12-12 20:09:21.882 D/ImageCapture( 3640): createPipeline(cameraId: 0, streamSpec: StreamSpec{resolution=1856x1392, originalConfiguredResolution=1856x1392, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@8cf2dec, zslDisabled=false})
+12-12 20:09:21.897 D/CXCP    ( 3640): PruningProcessingQueue: Pruning [RequestOpen(virtualCamera=VirtualCamera-2, sharedCameraIds=[], graphListener=GraphProcessor(cameraGraph: CameraGraph-2), isPrewarm=false, isForegroundObserver=androidx.camera.camera2.pipe.compat.Camera2CameraController$$ExternalSyntheticLambda1@2236625)]
+12-12 20:09:21.897 D/CXCP    ( 3640): PruningProcessingQueue: Processing RequestOpen(virtualCamera=VirtualCamera-2, sharedCameraIds=[], graphListener=GraphProcessor(cameraGraph: CameraGraph-2), isPrewarm=false, isForegroundObserver=androidx.camera.camera2.pipe.compat.Camera2CameraController$$ExternalSyntheticLambda1@2236625)
+12-12 20:09:21.897 D/CXCP    ( 3640): Camera2DeviceManagerImpl#processRequestOpen(CameraId-0)
+12-12 20:09:21.906 D/CXCP    ( 3640): Started Camera2CameraController(CameraGraph-2)
+12-12 20:09:21.922 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:09:21.923 I/Camera2ClientBase(  459): Camera 0: Opened. Client: app.tono.camera (PID 3640, UID 10192)
+12-12 20:09:21.923 I/CameraService(  459): makeClient: Camera2 API, override to portrait 1
+12-12 20:09:21.936 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:09:22.130 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:09:22.137 I/Tono    ( 3640): Full-sensor: camera 0 uhr=false; physical: none -> not available
+12-12 20:09:22.137 I/Tono    ( 3640): Photo size 1856x1392 (hiRes wanted false)
+12-12 20:09:22.137 I/Tono    ( 3640): Zoom range 1.0..10.0 lens=MAIN stops=[1.0, 2.0, 5.0]
+12-12 20:09:22.282 I/Tono    ( 3640): Night extension available: false
+12-12 20:09:22.862 D/CXCP    ( 3640): GraphRequestProcessor-2 submitting Camera2CaptureSequence-9
+12-12 20:09:22.863 D/CXCP    ( 3640): GraphRequestProcessor-2 submitted Camera2CaptureSequence-9
+12-12 20:09:22.869 D/CXCP    ( 3640): GraphRequestProcessor-2 submitting Camera2CaptureSequence-10
+12-12 20:09:22.870 D/CXCP    ( 3640): GraphRequestProcessor-2 submitted Camera2CaptureSequence-10
+12-12 20:09:22.873 D/CXCP    ( 3640): GraphRequestProcessor-2 submitting Camera2CaptureSequence-11
+12-12 20:09:22.874 D/CXCP    ( 3640): GraphRequestProcessor-2 submitted Camera2CaptureSequence-11
+12-12 20:09:22.877 D/CXCP    ( 3640): GraphRequestProcessor-2 submitting Camera2CaptureSequence-12
+12-12 20:09:22.892 D/CXCP    ( 3640): GraphRequestProcessor-2 submitted Camera2CaptureSequence-12
+12-12 20:09:22.909 D/CXCP    ( 3640): GraphRequestProcessor-2 submitting Camera2CaptureSequence-13
+12-12 20:09:22.912 D/CXCP    ( 3640): GraphRequestProcessor-2 submitted Camera2CaptureSequence-13
+12-12 20:09:22.913 D/CXCP    ( 3640): GraphRequestProcessor-2 submitting Camera2CaptureSequence-14
+12-12 20:09:22.914 D/CXCP    ( 3640): GraphRequestProcessor-2 submitted Camera2CaptureSequence-14
+12-12 20:09:23.052 D/CXCP    ( 3640): GraphRequestProcessor-2 submitting Camera2CaptureSequence-15
+12-12 20:09:23.060 D/CXCP    ( 3640): GraphRequestProcessor-2 submitted Camera2CaptureSequence-15
+12-12 20:09:26.894 D/Camera2ClientBase(  459): Camera 0: start to disconnect
+12-12 20:09:26.894 D/Camera2ClientBase(  459): Camera 0: serializationLock acquired
+12-12 20:09:26.894 D/Camera2ClientBase(  459): Camera 0: Shutting down
+12-12 20:09:26.894 I/Camera2ClientBase(  459): ~Camera2ClientBase: Client object's dtor for Camera Id 0 completed. Client was: app.tono.camera (PID 3640, UID 10192)
+12-12 20:09:29.422 I/TonoE2E ( 3640): | layout-photo | ok | no small targets, overlaps or cut text |
+12-12 20:09:34.267 I/TonoE2E ( 3640): | layout-quick-panel | ok | no small targets, overlaps or cut text |
+12-12 20:09:38.106 I/TonoE2E ( 3640): | layout-look-picker | ok | no small targets, overlaps or cut text |
+12-12 20:09:38.483 D/CXCP    ( 3640): GraphRequestProcessor-2 submitting Camera2CaptureSequence-16
+12-12 20:09:38.499 D/CXCP    ( 3640): GraphRequestProcessor-2 submitted Camera2CaptureSequence-16
+12-12 20:09:38.503 D/CXCP    ( 3640): GraphRequestProcessor-2 submitting Camera2CaptureSequence-17
+12-12 20:09:38.506 D/CXCP    ( 3640): GraphRequestProcessor-2 submitted Camera2CaptureSequence-17
+12-12 20:09:38.511 D/CXCP    ( 3640): GraphRequestProcessor-2 submitting Camera2CaptureSequence-18
+12-12 20:09:38.513 D/CXCP    ( 3640): GraphRequestProcessor-2 submitted Camera2CaptureSequence-18
+12-12 20:09:38.549 D/CXCP    ( 3640): GraphRequestProcessor-2 submitting Camera2CaptureSequence-19
+12-12 20:09:38.585 D/CXCP    ( 3640): GraphRequestProcessor-2 submitted Camera2CaptureSequence-19
+12-12 20:09:38.588 D/CXCP    ( 3640): GraphRequestProcessor-2 submitting Camera2CaptureSequence-20
+12-12 20:09:38.610 D/CXCP    ( 3640): GraphRequestProcessor-2 submitted Camera2CaptureSequence-20
+12-12 20:09:43.037 I/TonoE2E ( 3640): | layout-tap-focus | ok | no small targets, overlaps or cut text |
+12-12 20:09:43.198 W/Tono    ( 3640): faces
+12-12 20:09:43.198 W/Tono    ( 3640): kotlinx.coroutines.JobCancellationException: StandaloneCoroutine was cancelled; job=StandaloneCoroutine{Cancelling}@80b01ee
+12-12 20:09:43.537 D/CXCP    ( 3640): GraphRequestProcessor-2 submitting Camera2CaptureSequence-21
+12-12 20:09:43.542 D/CXCP    ( 3640): GraphRequestProcessor-2 submitted Camera2CaptureSequence-21
+12-12 20:09:43.544 D/CXCP    ( 3640): GraphRequestProcessor-2 submitting Camera2CaptureSequence-22
+12-12 20:09:43.562 D/CXCP    ( 3640): GraphRequestProcessor-2 submitted Camera2CaptureSequence-22
+12-12 20:09:43.565 D/CXCP    ( 3640): GraphRequestProcessor-2 submitting Camera2CaptureSequence-23
+12-12 20:09:43.593 D/CXCP    ( 3640): GraphRequestProcessor-2 submitted Camera2CaptureSequence-23
+12-12 20:09:43.595 D/CXCP    ( 3640): GraphRequestProcessor-2 submitting Camera2CaptureSequence-24
+12-12 20:09:43.598 D/CXCP    ( 3640): GraphRequestProcessor-2 submitted Camera2CaptureSequence-24
+12-12 20:09:43.999 D/CXCP    ( 3640): GraphRequestProcessor-2 submitting Camera2CaptureSequence-25
+12-12 20:09:44.007 D/CXCP    ( 3640): GraphRequestProcessor-2 submitted Camera2CaptureSequence-25
+12-12 20:09:44.120 D/CXCP    ( 3640): Closed Camera2CameraController(CameraGraph-2)
+12-12 20:09:44.137 D/CXCP    ( 3640): Camera2CaptureSequenceProcessor-2#stopRepeating
+12-12 20:09:44.153 D/CXCP    ( 3640): Camera2CaptureSequenceProcessor-2#abortCaptures
+12-12 20:09:44.426 D/CXCP    ( 3640): Camera2CameraController(CameraGraph-2) is closed
+12-12 20:09:44.426 D/CXCP    ( 3640): Camera2CameraController(CameraGraph-2) finalized
+12-12 20:09:45.431 D/CXCP    ( 3640): Camera2DeviceManagerImpl#processRequestClose(CameraId-0)
+12-12 20:09:45.473 D/Camera2ClientBase(  459): Camera 0: start to disconnect
+12-12 20:09:45.473 D/Camera2ClientBase(  459): Camera 0: serializationLock acquired
+12-12 20:09:45.473 D/Camera2ClientBase(  459): Camera 0: Shutting down
+12-12 20:09:45.473 D/Camera2ClientBase(  459): Camera 0: start to cacheDump
+12-12 20:09:45.905 I/Tono    ( 3640): Back cameras: [1.0]
+12-12 20:09:45.926 D/Preview ( 3640): onSuggestedStreamSpecUpdated: primaryStreamSpec = StreamSpec{resolution=1024x768, originalConfiguredResolution=1024x768, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@41edc4b, zslDisabled=false}, secondaryStreamSpec null
+12-12 20:09:45.934 D/ImageCapture( 3640): onSuggestedStreamSpecUpdated: primaryStreamSpec = StreamSpec{resolution=1856x1392, originalConfiguredResolution=1856x1392, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@972ab22, zslDisabled=false}, secondaryStreamSpec null
+12-12 20:09:45.934 D/ImageCapture( 3640): createPipeline(cameraId: 0, streamSpec: StreamSpec{resolution=1856x1392, originalConfiguredResolution=1856x1392, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@972ab22, zslDisabled=false})
+12-12 20:09:45.956 D/CXCP    ( 3640): PruningProcessingQueue: Pruning [RequestOpen(virtualCamera=VirtualCamera-3, sharedCameraIds=[], graphListener=GraphProcessor(cameraGraph: CameraGraph-3), isPrewarm=false, isForegroundObserver=androidx.camera.camera2.pipe.compat.Camera2CameraController$$ExternalSyntheticLambda1@27f78ff)]
+12-12 20:09:45.957 D/CXCP    ( 3640): PruningProcessingQueue: Processing RequestOpen(virtualCamera=VirtualCamera-3, sharedCameraIds=[], graphListener=GraphProcessor(cameraGraph: CameraGraph-3), isPrewarm=false, isForegroundObserver=androidx.camera.camera2.pipe.compat.Camera2CameraController$$ExternalSyntheticLambda1@27f78ff)
+12-12 20:09:45.957 D/CXCP    ( 3640): Camera2DeviceManagerImpl#processRequestOpen(CameraId-0)
+12-12 20:09:45.958 D/CXCP    ( 3640): Started Camera2CameraController(CameraGraph-3)
+12-12 20:09:46.013 I/Camera2ClientBase(  459): Camera 0: Opened. Client: app.tono.camera (PID 3640, UID 10192)
+12-12 20:09:46.017 I/CameraService(  459): makeClient: Camera2 API, override to portrait 1
+12-12 20:09:46.023 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:09:46.193 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:09:46.318 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:09:46.392 I/Tono    ( 3640): Full-sensor: camera 0 uhr=false; physical: none -> not available
+12-12 20:09:46.392 I/Tono    ( 3640): Photo size 1856x1392 (hiRes wanted false)
+12-12 20:09:46.392 I/Tono    ( 3640): Zoom range 1.0..10.0 lens=MAIN stops=[1.0, 2.0, 5.0]
+12-12 20:09:46.819 I/Tono    ( 3640): Night extension available: false
+12-12 20:09:47.428 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-26
+12-12 20:09:47.473 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-26
+12-12 20:09:47.479 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-27
+12-12 20:09:47.487 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-27
+12-12 20:09:47.494 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-28
+12-12 20:09:47.494 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-28
+12-12 20:09:47.495 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-29
+12-12 20:09:47.550 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-29
+12-12 20:09:47.564 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-30
+12-12 20:09:47.606 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-30
+12-12 20:09:47.607 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-31
+12-12 20:09:47.612 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-31
+12-12 20:09:47.641 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-32
+12-12 20:09:47.664 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-32
+12-12 20:09:47.672 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-33
+12-12 20:09:47.694 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-33
+12-12 20:09:49.883 D/Camera2ClientBase(  459): Camera 0: start to disconnect
+12-12 20:09:49.885 D/Camera2ClientBase(  459): Camera 0: serializationLock acquired
+12-12 20:09:49.885 D/Camera2ClientBase(  459): Camera 0: Shutting down
+12-12 20:09:49.886 I/Camera2ClientBase(  459): ~Camera2ClientBase: Client object's dtor for Camera Id 0 completed. Client was: app.tono.camera (PID 3640, UID 10192)
+12-12 20:09:53.137 I/TonoE2E ( 3640): | layout-ui-photo-grid | ok | no small targets, overlaps or cut text |
+12-12 20:09:55.470 I/TonoE2E ( 3640): | layout-ui-lens-picker | ok | no small targets, overlaps or cut text |
+12-12 20:09:55.494 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-34
+12-12 20:09:55.510 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-34
+12-12 20:10:05.383 I/TonoE2E ( 3640): | layout-ui-lens-lumen28 | ok | no small targets, overlaps or cut text |
+12-12 20:10:06.625 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-35
+12-12 20:10:06.666 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-35
+12-12 20:10:15.841 I/TonoE2E ( 3640): | layout-ui-lens-nocturne50 | ok | no small targets, overlaps or cut text |
+12-12 20:10:19.284 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-36
+12-12 20:10:19.310 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-36
+12-12 20:10:25.375 I/TonoE2E ( 3640): | layout-ui-plain-ring-f2 | ok | no small targets, overlaps or cut text |
+12-12 20:10:26.474 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-37
+12-12 20:10:26.474 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-37
+12-12 20:10:26.475 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-38
+12-12 20:10:26.476 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-38
+12-12 20:10:26.478 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-39
+12-12 20:10:26.483 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-39
+12-12 20:10:26.485 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-40
+12-12 20:10:26.526 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-40
+12-12 20:10:29.512 I/TonoE2E ( 3640): | layout-ui-tap-focus-brightness | ok | no small targets, overlaps or cut text |
+12-12 20:10:29.893 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-41
+12-12 20:10:29.894 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-41
+12-12 20:10:31.043 I/TonoE2E ( 3640): | ui-brightness-dial | ok | exposure index after +1 on the dial: 3 |
+12-12 20:10:31.494 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-42
+12-12 20:10:31.495 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-42
+12-12 20:10:31.497 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-43
+12-12 20:10:31.498 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-43
+12-12 20:10:31.500 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-44
+12-12 20:10:31.505 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-44
+12-12 20:10:31.508 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-45
+12-12 20:10:31.515 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-45
+12-12 20:10:31.821 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-46
+12-12 20:10:31.828 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-46
+12-12 20:10:33.106 I/TonoE2E ( 3640): | layout-ui-brightness-plus1 | ok | no small targets, overlaps or cut text |
+12-12 20:10:33.707 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-47
+12-12 20:10:33.707 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-47
+12-12 20:10:41.238 I/TonoE2E ( 3640): | layout-ui-dial-back-to-aperture | ok | no small targets, overlaps or cut text |
+12-12 20:10:44.167 I/TonoE2E ( 3640): | layout-ui-dial-brightness-by-hand | ok | no small targets, overlaps or cut text |
+12-12 20:10:46.121 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-48
+12-12 20:10:46.123 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-48
+12-12 20:10:46.126 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-49
+12-12 20:10:46.137 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-49
+12-12 20:10:46.140 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-50
+12-12 20:10:46.158 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-50
+12-12 20:10:46.166 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-51
+12-12 20:10:46.212 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-51
+12-12 20:10:46.834 I/Tono    ( 3640): AE/AF lock: 1/238 s ISO 100, focus 0.05 m (manual, manual focus) (matrix)
+12-12 20:10:46.834 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:10:46.879 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-52
+12-12 20:10:46.880 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-52
+12-12 20:10:46.884 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-53
+12-12 20:10:46.898 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-53
+12-12 20:10:50.570 I/TonoE2E ( 3640): | layout-ui-ae-af-lock | ok | no small targets, overlaps or cut text |
+12-12 20:10:51.250 I/Tono    ( 3640): AE/AF lock released
+12-12 20:10:51.268 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:10:51.291 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-54
+12-12 20:10:51.291 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-54
+12-12 20:10:51.293 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-55
+12-12 20:10:51.294 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-55
+12-12 20:10:51.295 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-56
+12-12 20:10:51.295 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-56
+12-12 20:10:51.302 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-57
+12-12 20:10:51.303 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-57
+12-12 20:10:51.305 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-58
+12-12 20:10:51.306 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-58
+12-12 20:10:51.307 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-59
+12-12 20:10:51.308 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-59
+12-12 20:10:56.276 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-60
+12-12 20:10:56.320 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-60
+12-12 20:10:56.357 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-61
+12-12 20:10:56.360 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-61
+12-12 20:10:56.361 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-62
+12-12 20:10:56.362 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-62
+12-12 20:10:56.364 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-63
+12-12 20:10:56.366 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-63
+12-12 20:10:56.672 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-64
+12-12 20:10:56.675 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-64
+12-12 20:10:57.739 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-65
+12-12 20:10:57.815 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-65
+12-12 20:11:01.343 I/TonoE2E ( 3640): | layout-ui-metering-centre | ok | no small targets, overlaps or cut text |
+12-12 20:11:02.392 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-66
+12-12 20:11:02.393 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-66
+12-12 20:11:05.843 I/TonoE2E ( 3640): | layout-ui-metering-spot | ok | no small targets, overlaps or cut text |
+12-12 20:11:05.991 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-67
+12-12 20:11:06.064 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-67
+12-12 20:11:06.080 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-68
+12-12 20:11:06.081 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-68
+12-12 20:11:06.085 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-69
+12-12 20:11:06.086 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-69
+12-12 20:11:06.295 D/CXCP    ( 3640): GraphRequestProcessor-3 submitting Camera2CaptureSequence-70
+12-12 20:11:06.295 D/CXCP    ( 3640): GraphRequestProcessor-3 submitted Camera2CaptureSequence-70
+12-12 20:11:14.984 I/TonoE2E ( 3640): | layout-ui-quick-panel | ok | no small targets, overlaps or cut text |
+12-12 20:11:17.571 I/TonoE2E ( 3640): | layout-ui-wb-picker | ok | no small targets, overlaps or cut text |
+12-12 20:11:21.946 I/TonoE2E ( 3640): | layout-ui-look-picker | ok | no small targets, overlaps or cut text |
+12-12 20:11:27.830 I/TonoE2E ( 3640): | layout-ui-curve-editor | ok | no small targets, overlaps or cut text |
+12-12 20:11:31.271 I/TonoE2E ( 3640): | layout-ui-colour-panel | ok | no small targets, overlaps or cut text |
+12-12 20:11:35.677 I/TonoE2E ( 3640): | layout-ui-landscape-photo | ok | no small targets, overlaps or cut text |
+12-12 20:11:39.940 I/TonoE2E ( 3640): | layout-ui-landscape-quick-panel | ok | no small targets, overlaps or cut text |
+12-12 20:11:40.440 D/CXCP    ( 3640): Closed Camera2CameraController(CameraGraph-3)
+12-12 20:11:40.453 D/CXCP    ( 3640): Camera2CaptureSequenceProcessor-3#stopRepeating
+12-12 20:11:40.455 D/CXCP    ( 3640): Camera2CaptureSequenceProcessor-3#abortCaptures
+12-12 20:11:40.544 D/Preview ( 3640): onSuggestedStreamSpecUpdated: primaryStreamSpec = StreamSpec{resolution=1024x768, originalConfiguredResolution=1024x768, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@bd775da, zslDisabled=false}, secondaryStreamSpec null
+12-12 20:11:40.550 D/ImageCapture( 3640): onSuggestedStreamSpecUpdated: primaryStreamSpec = StreamSpec{resolution=1856x1392, originalConfiguredResolution=1856x1392, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@76450ad, zslDisabled=false}, secondaryStreamSpec null
+12-12 20:11:40.550 D/ImageCapture( 3640): createPipeline(cameraId: 0, streamSpec: StreamSpec{resolution=1856x1392, originalConfiguredResolution=1856x1392, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@76450ad, zslDisabled=false})
+12-12 20:11:40.565 D/CXCP    ( 3640): Started Camera2CameraController(CameraGraph-4)
+12-12 20:11:40.565 D/CXCP    ( 3640): PruningProcessingQueue: Pruning [RequestOpen(virtualCamera=VirtualCamera-4, sharedCameraIds=[], graphListener=GraphProcessor(cameraGraph: CameraGraph-4), isPrewarm=false, isForegroundObserver=androidx.camera.camera2.pipe.compat.Camera2CameraController$$ExternalSyntheticLambda1@866dabf)]
+12-12 20:11:40.566 D/CXCP    ( 3640): PruningProcessingQueue: Processing RequestOpen(virtualCamera=VirtualCamera-4, sharedCameraIds=[], graphListener=GraphProcessor(cameraGraph: CameraGraph-4), isPrewarm=false, isForegroundObserver=androidx.camera.camera2.pipe.compat.Camera2CameraController$$ExternalSyntheticLambda1@866dabf)
+12-12 20:11:40.566 D/CXCP    ( 3640): Camera2DeviceManagerImpl#processRequestOpen(CameraId-0)
+12-12 20:11:40.567 D/CXCP    ( 3640): Camera2CameraController(CameraGraph-3) is closed
+12-12 20:11:40.567 D/CXCP    ( 3640): Camera2CameraController(CameraGraph-3) finalized
+12-12 20:11:40.588 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:11:40.605 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:11:40.641 I/Tono    ( 3640): Night fps range [5, 30]
+12-12 20:11:40.642 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:11:40.642 I/Tono    ( 3640): Photo size 1856x1392 (hiRes wanted false)
+12-12 20:11:40.642 I/Tono    ( 3640): Zoom range 1.0..10.0 lens=MAIN stops=[1.0, 2.0, 5.0]
+12-12 20:11:40.915 D/CXCP    ( 3640): GraphRequestProcessor-4 submitting Camera2CaptureSequence-71
+12-12 20:11:40.929 D/CXCP    ( 3640): GraphRequestProcessor-4 submitted Camera2CaptureSequence-71
+12-12 20:11:40.938 D/CXCP    ( 3640): GraphRequestProcessor-4 submitting Camera2CaptureSequence-72
+12-12 20:11:40.938 D/CXCP    ( 3640): GraphRequestProcessor-4 submitted Camera2CaptureSequence-72
+12-12 20:11:40.939 D/CXCP    ( 3640): GraphRequestProcessor-4 submitting Camera2CaptureSequence-73
+12-12 20:11:40.940 D/CXCP    ( 3640): GraphRequestProcessor-4 submitted Camera2CaptureSequence-73
+12-12 20:11:41.071 D/CXCP    ( 3640): GraphRequestProcessor-4 submitting Camera2CaptureSequence-74
+12-12 20:11:41.077 D/CXCP    ( 3640): GraphRequestProcessor-4 submitted Camera2CaptureSequence-74
+12-12 20:11:46.507 I/TonoE2E ( 3640): | layout-ui-night | ok | no small targets, overlaps or cut text |
+12-12 20:11:46.513 D/CXCP    ( 3640): Closed Camera2CameraController(CameraGraph-4)
+12-12 20:11:46.517 D/CXCP    ( 3640): Camera2CaptureSequenceProcessor-4#stopRepeating
+12-12 20:11:46.518 D/CXCP    ( 3640): Camera2CaptureSequenceProcessor-4#abortCaptures
+12-12 20:11:46.624 D/StreamSharing( 3640): onSuggestedStreamSpecUpdated: primaryStreamSpec = StreamSpec{resolution=1280x720, originalConfiguredResolution=1280x720, dynamicRange=DynamicRange@a2832ac{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@c3bcd98, zslDisabled=true}, secondaryStreamSpec null
+12-12 20:11:46.671 D/Preview ( 3640): onSuggestedStreamSpecUpdated: primaryStreamSpec = StreamSpec{resolution=720x1280, originalConfiguredResolution=1280x720, dynamicRange=DynamicRange@a2832ac{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@c3bcd98, zslDisabled=true}, secondaryStreamSpec null
+12-12 20:11:46.674 D/VideoCapture( 3640): onSuggestedStreamSpecUpdated: primaryStreamSpec = StreamSpec{resolution=720x1280, originalConfiguredResolution=1280x720, dynamicRange=DynamicRange@a2832ac{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@c3bcd98, zslDisabled=true}, secondaryStreamSpec null
+12-12 20:11:46.708 D/CXCP    ( 3640): Camera2CameraController(CameraGraph-4) is closed
+12-12 20:11:46.708 D/CXCP    ( 3640): Camera2CameraController(CameraGraph-4) finalized
+12-12 20:11:46.743 D/CXCP    ( 3640): Started Camera2CameraController(CameraGraph-5)
+12-12 20:11:46.743 D/CXCP    ( 3640): PruningProcessingQueue: Pruning [RequestOpen(virtualCamera=VirtualCamera-5, sharedCameraIds=[], graphListener=GraphProcessor(cameraGraph: CameraGraph-5), isPrewarm=false, isForegroundObserver=androidx.camera.camera2.pipe.compat.Camera2CameraController$$ExternalSyntheticLambda1@3af9470)]
+12-12 20:11:46.744 D/CXCP    ( 3640): PruningProcessingQueue: Processing RequestOpen(virtualCamera=VirtualCamera-5, sharedCameraIds=[], graphListener=GraphProcessor(cameraGraph: CameraGraph-5), isPrewarm=false, isForegroundObserver=androidx.camera.camera2.pipe.compat.Camera2CameraController$$ExternalSyntheticLambda1@3af9470)
+12-12 20:11:46.744 D/CXCP    ( 3640): Camera2DeviceManagerImpl#processRequestOpen(CameraId-0)
+12-12 20:11:46.759 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:11:46.772 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:11:46.817 I/Tono    ( 3640): Zoom range 1.0..10.0 lens=MAIN stops=[1.0, 2.0, 5.0]
+12-12 20:11:46.818 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:11:47.302 D/CXCP    ( 3640): GraphRequestProcessor-5 submitting Camera2CaptureSequence-75
+12-12 20:11:47.320 D/CXCP    ( 3640): GraphRequestProcessor-5 submitted Camera2CaptureSequence-75
+12-12 20:11:47.324 D/CXCP    ( 3640): GraphRequestProcessor-5 submitting Camera2CaptureSequence-76
+12-12 20:11:47.325 D/CXCP    ( 3640): GraphRequestProcessor-5 submitted Camera2CaptureSequence-76
+12-12 20:11:47.326 D/CXCP    ( 3640): GraphRequestProcessor-5 submitting Camera2CaptureSequence-77
+12-12 20:11:47.328 D/CXCP    ( 3640): GraphRequestProcessor-5 submitted Camera2CaptureSequence-77
+12-12 20:11:47.524 D/CXCP    ( 3640): GraphRequestProcessor-5 submitting Camera2CaptureSequence-78
+12-12 20:11:47.875 D/CXCP    ( 3640): GraphRequestProcessor-5 submitted Camera2CaptureSequence-78
+12-12 20:11:53.208 I/TonoE2E ( 3640): | layout-ui-video | ok | no small targets, overlaps or cut text |
+12-12 20:11:53.254 D/CXCP    ( 3640): Closed Camera2CameraController(CameraGraph-5)
+12-12 20:11:53.268 D/CXCP    ( 3640): Camera2CaptureSequenceProcessor-5#stopRepeating
+12-12 20:11:53.277 D/CXCP    ( 3640): Camera2CaptureSequenceProcessor-5#abortCaptures
+12-12 20:11:53.330 D/Preview ( 3640): onSuggestedStreamSpecUpdated: primaryStreamSpec = StreamSpec{resolution=1024x768, originalConfiguredResolution=1024x768, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@7c6d08e, zslDisabled=false}, secondaryStreamSpec null
+12-12 20:11:53.336 D/ImageCapture( 3640): onSuggestedStreamSpecUpdated: primaryStreamSpec = StreamSpec{resolution=1856x1392, originalConfiguredResolution=1856x1392, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@5dadb31, zslDisabled=false}, secondaryStreamSpec null
+12-12 20:11:53.340 D/ImageCapture( 3640): createPipeline(cameraId: 0, streamSpec: StreamSpec{resolution=1856x1392, originalConfiguredResolution=1856x1392, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@5dadb31, zslDisabled=false})
+12-12 20:11:53.347 D/CXCP    ( 3640): Started Camera2CameraController(CameraGraph-6)
+12-12 20:11:53.350 D/CXCP    ( 3640): PruningProcessingQueue: Pruning [RequestOpen(virtualCamera=VirtualCamera-6, sharedCameraIds=[], graphListener=GraphProcessor(cameraGraph: CameraGraph-6), isPrewarm=false, isForegroundObserver=androidx.camera.camera2.pipe.compat.Camera2CameraController$$ExternalSyntheticLambda1@3adaf52)]
+12-12 20:11:53.352 I/Tono    ( 3640): Photo size 1856x1392 (hiRes wanted false)
+12-12 20:11:53.353 I/Tono    ( 3640): Zoom range 1.0..10.0 lens=MAIN stops=[1.0, 2.0, 5.0]
+12-12 20:11:53.354 D/CXCP    ( 3640): PruningProcessingQueue: Processing RequestOpen(virtualCamera=VirtualCamera-6, sharedCameraIds=[], graphListener=GraphProcessor(cameraGraph: CameraGraph-6), isPrewarm=false, isForegroundObserver=androidx.camera.camera2.pipe.compat.Camera2CameraController$$ExternalSyntheticLambda1@3adaf52)
+12-12 20:11:53.354 D/CXCP    ( 3640): Camera2DeviceManagerImpl#processRequestOpen(CameraId-0)
+12-12 20:11:53.369 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:11:53.392 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:11:53.403 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:11:53.412 D/CXCP    ( 3640): Camera2CameraController(CameraGraph-5) is closed
+12-12 20:11:53.413 D/CXCP    ( 3640): Camera2CameraController(CameraGraph-5) finalized
+12-12 20:11:53.869 D/CXCP    ( 3640): GraphRequestProcessor-6 submitting Camera2CaptureSequence-79
+12-12 20:11:53.885 D/CXCP    ( 3640): GraphRequestProcessor-6 submitted Camera2CaptureSequence-79
+12-12 20:11:53.923 D/CXCP    ( 3640): GraphRequestProcessor-6 submitting Camera2CaptureSequence-80
+12-12 20:11:53.927 D/CXCP    ( 3640): GraphRequestProcessor-6 submitted Camera2CaptureSequence-80
+12-12 20:11:53.929 D/CXCP    ( 3640): GraphRequestProcessor-6 submitting Camera2CaptureSequence-81
+12-12 20:11:53.930 D/CXCP    ( 3640): GraphRequestProcessor-6 submitted Camera2CaptureSequence-81
+12-12 20:11:54.037 D/CXCP    ( 3640): GraphRequestProcessor-6 submitting Camera2CaptureSequence-82
+12-12 20:11:54.048 D/CXCP    ( 3640): GraphRequestProcessor-6 submitted Camera2CaptureSequence-82
+12-12 20:11:57.156 D/CXCP    ( 3640): Closed Camera2CameraController(CameraGraph-6)
+12-12 20:11:57.162 D/CXCP    ( 3640): Camera2CaptureSequenceProcessor-6#stopRepeating
+12-12 20:11:57.164 D/CXCP    ( 3640): Camera2CaptureSequenceProcessor-6#abortCaptures
+12-12 20:11:57.216 D/Preview ( 3640): onSuggestedStreamSpecUpdated: primaryStreamSpec = StreamSpec{resolution=1600x1200, originalConfiguredResolution=1600x1200, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@89905c3, zslDisabled=false}, secondaryStreamSpec null
+12-12 20:11:57.224 D/ImageCapture( 3640): onSuggestedStreamSpecUpdated: primaryStreamSpec = StreamSpec{resolution=1920x1440, originalConfiguredResolution=1920x1440, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@547e87a, zslDisabled=false}, secondaryStreamSpec null
+12-12 20:11:57.225 D/ImageCapture( 3640): createPipeline(cameraId: 1, streamSpec: StreamSpec{resolution=1920x1440, originalConfiguredResolution=1920x1440, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@547e87a, zslDisabled=false})
+12-12 20:11:57.242 I/Tono    ( 3640): Photo size 1920x1440 (hiRes wanted false)
+12-12 20:11:57.242 I/Tono    ( 3640): Zoom range 1.0..12.931958 lens=MAIN stops=[1.0, 2.0]
+12-12 20:11:57.258 D/CXCP    ( 3640): Started Camera2CameraController(CameraGraph-7)
+12-12 20:11:57.262 D/CXCP    ( 3640): PruningProcessingQueue: Pruning [RequestOpen(virtualCamera=VirtualCamera-7, sharedCameraIds=[], graphListener=GraphProcessor(cameraGraph: CameraGraph-7), isPrewarm=false, isForegroundObserver=androidx.camera.camera2.pipe.compat.Camera2CameraController$$ExternalSyntheticLambda1@9922ba6)]
+12-12 20:11:57.263 D/CXCP    ( 3640): PruningProcessingQueue: Processing RequestOpen(virtualCamera=VirtualCamera-7, sharedCameraIds=[], graphListener=GraphProcessor(cameraGraph: CameraGraph-7), isPrewarm=false, isForegroundObserver=androidx.camera.camera2.pipe.compat.Camera2CameraController$$ExternalSyntheticLambda1@9922ba6)
+12-12 20:11:57.263 D/CXCP    ( 3640): Camera2DeviceManagerImpl#processRequestOpen(CameraId-1)
+12-12 20:11:57.278 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:11:57.296 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:11:57.299 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:11:57.308 D/CXCP    ( 3640): Camera2CameraController(CameraGraph-6) is closed
+12-12 20:11:57.310 D/CXCP    ( 3640): Camera2CameraController(CameraGraph-6) finalized
+12-12 20:11:57.335 D/Camera2ClientBase(  459): Camera 0: start to disconnect
+12-12 20:11:57.335 D/Camera2ClientBase(  459): Camera 0: serializationLock acquired
+12-12 20:11:57.335 D/Camera2ClientBase(  459): Camera 0: Shutting down
+12-12 20:11:57.335 D/Camera2ClientBase(  459): Camera 0: start to cacheDump
+12-12 20:11:57.534 I/Camera2ClientBase(  459): Camera 1: Opened. Client: app.tono.camera (PID 3640, UID 10192)
+12-12 20:11:57.534 I/CameraService(  459): makeClient: Camera2 API, override to portrait 1
+12-12 20:11:57.653 D/CXCP    ( 3640): Camera2DeviceManagerImpl#processRequestClose(CameraId-0)
+12-12 20:11:57.778 D/CXCP    ( 3640): GraphRequestProcessor-7 submitting Camera2CaptureSequence-83
+12-12 20:11:57.788 D/CXCP    ( 3640): GraphRequestProcessor-7 submitted Camera2CaptureSequence-83
+12-12 20:11:57.794 D/CXCP    ( 3640): GraphRequestProcessor-7 submitting Camera2CaptureSequence-84
+12-12 20:11:57.796 D/CXCP    ( 3640): GraphRequestProcessor-7 submitted Camera2CaptureSequence-84
+12-12 20:11:57.797 D/CXCP    ( 3640): GraphRequestProcessor-7 submitting Camera2CaptureSequence-85
+12-12 20:11:57.798 D/CXCP    ( 3640): GraphRequestProcessor-7 submitted Camera2CaptureSequence-85
+12-12 20:11:58.014 D/CXCP    ( 3640): GraphRequestProcessor-7 submitting Camera2CaptureSequence-86
+12-12 20:11:58.015 D/CXCP    ( 3640): GraphRequestProcessor-7 submitted Camera2CaptureSequence-86
+12-12 20:11:59.088 D/Camera2ClientBase(  459): Camera 0: start to disconnect
+12-12 20:11:59.094 D/Camera2ClientBase(  459): Camera 0: serializationLock acquired
+12-12 20:11:59.094 D/Camera2ClientBase(  459): Camera 0: Shutting down
+12-12 20:11:59.095 I/Camera2ClientBase(  459): ~Camera2ClientBase: Client object's dtor for Camera Id 0 completed. Client was: app.tono.camera (PID 3640, UID 10192)
+12-12 20:12:04.075 I/TonoE2E ( 3640): | layout-ui-front-camera | ok | no small targets, overlaps or cut text |
+12-12 20:12:04.081 D/CXCP    ( 3640): Closed Camera2CameraController(CameraGraph-7)
+12-12 20:12:04.147 D/CXCP    ( 3640): Camera2CaptureSequenceProcessor-7#stopRepeating
+12-12 20:12:04.148 D/CXCP    ( 3640): Camera2CaptureSequenceProcessor-7#abortCaptures
+12-12 20:12:04.198 D/Preview ( 3640): onSuggestedStreamSpecUpdated: primaryStreamSpec = StreamSpec{resolution=1024x768, originalConfiguredResolution=1024x768, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@8d26697, zslDisabled=false}, secondaryStreamSpec null
+12-12 20:12:04.221 D/ImageCapture( 3640): onSuggestedStreamSpecUpdated: primaryStreamSpec = StreamSpec{resolution=1856x1392, originalConfiguredResolution=1856x1392, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@e39d99e, zslDisabled=false}, secondaryStreamSpec null
+12-12 20:12:04.221 D/ImageCapture( 3640): createPipeline(cameraId: 0, streamSpec: StreamSpec{resolution=1856x1392, originalConfiguredResolution=1856x1392, dynamicRange=DynamicRange@a9f7a4d{encoding=SDR, bitDepth=8}, sessionType=0, expectedFrameRateRange=[0, 0], implementationOptions=androidx.camera.camera2.impl.Camera2ImplConfig@e39d99e, zslDisabled=false})
+12-12 20:12:04.233 D/CXCP    ( 3640): PruningProcessingQueue: Pruning [RequestOpen(virtualCamera=VirtualCamera-8, sharedCameraIds=[], graphListener=GraphProcessor(cameraGraph: CameraGraph-8), isPrewarm=false, isForegroundObserver=androidx.camera.camera2.pipe.compat.Camera2CameraController$$ExternalSyntheticLambda1@bfb036f)]
+12-12 20:12:04.233 D/CXCP    ( 3640): PruningProcessingQueue: Processing RequestOpen(virtualCamera=VirtualCamera-8, sharedCameraIds=[], graphListener=GraphProcessor(cameraGraph: CameraGraph-8), isPrewarm=false, isForegroundObserver=androidx.camera.camera2.pipe.compat.Camera2CameraController$$ExternalSyntheticLambda1@bfb036f)
+12-12 20:12:04.233 D/CXCP    ( 3640): Camera2DeviceManagerImpl#processRequestOpen(CameraId-0)
+12-12 20:12:04.237 D/CXCP    ( 3640): Started Camera2CameraController(CameraGraph-8)
+12-12 20:12:04.242 I/Tono    ( 3640): Photo size 1856x1392 (hiRes wanted false)
+12-12 20:12:04.242 I/Tono    ( 3640): Zoom range 1.0..10.0 lens=MAIN stops=[1.0, 2.0, 5.0]
+12-12 20:12:04.276 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:12:04.296 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:12:04.297 D/CXCP    ( 3640): UseCaseCameraRequestControlImpl#updateCamera2ConfigAsync
+12-12 20:12:04.348 D/CXCP    ( 3640): Camera2CameraController(CameraGraph-7) is closed
+12-12 20:12:04.348 D/CXCP    ( 3640): Camera2CameraController(CameraGraph-7) finalized
+12-12 20:12:04.362 D/Camera2ClientBase(  459): Camera 1: start to disconnect
+12-12 20:12:04.362 D/Camera2ClientBase(  459): Camera 1: serializationLock acquired
+12-12 20:12:04.362 D/Camera2ClientBase(  459): Camera 1: Shutting down
+12-12 20:12:04.362 D/Camera2ClientBase(  459): Camera 1: start to cacheDump
+12-12 20:12:04.540 I/Camera2ClientBase(  459): Camera 0: Opened. Client: app.tono.camera (PID 3640, UID 10192)
+12-12 20:12:04.540 I/CameraService(  459): makeClient: Camera2 API, override to portrait 1
+12-12 20:12:04.611 D/CXCP    ( 3640): Camera2DeviceManagerImpl#processRequestClose(CameraId-1)
+12-12 20:12:04.674 D/CXCP    ( 3640): GraphRequestProcessor-8 submitting Camera2CaptureSequence-87
+12-12 20:12:04.678 D/CXCP    ( 3640): GraphRequestProcessor-8 submitted Camera2CaptureSequence-87
+12-12 20:12:04.679 D/CXCP    ( 3640): GraphRequestProcessor-8 submitting Camera2CaptureSequence-88
+12-12 20:12:04.682 D/CXCP    ( 3640): GraphRequestProcessor-8 submitted Camera2CaptureSequence-88
+12-12 20:12:04.723 D/CXCP    ( 3640): GraphRequestProcessor-8 submitting Camera2CaptureSequence-89
+12-12 20:12:04.725 D/CXCP    ( 3640): GraphRequestProcessor-8 submitted Camera2CaptureSequence-89
+12-12 20:12:04.869 D/CXCP    ( 3640): GraphRequestProcessor-8 submitting Camera2CaptureSequence-90
+12-12 20:12:04.879 D/CXCP    ( 3640): GraphRequestProcessor-8 submitted Camera2CaptureSequence-90
+12-12 20:12:07.089 D/Camera2ClientBase(  459): Camera 1: start to disconnect
+12-12 20:12:07.089 D/Camera2ClientBase(  459): Camera 1: serializationLock acquired
+12-12 20:12:07.089 D/Camera2ClientBase(  459): Camera 1: Shutting down
+12-12 20:12:07.089 I/Camera2ClientBase(  459): ~Camera2ClientBase: Client object's dtor for Camera Id 1 completed. Client was: app.tono.camera (PID 3640, UID 10192)
+12-12 20:12:09.143 D/CXCP    ( 3640): Closed Camera2CameraController(CameraGraph-8)
+12-12 20:12:09.150 D/CXCP    ( 3640): Camera2CaptureSequenceProcessor-8#stopRepeating
+12-12 20:12:09.169 D/CXCP    ( 3640): Camera2CaptureSequenceProcessor-8#abortCaptures
+12-12 20:12:09.438 D/CXCP    ( 3640): Camera2CameraController(CameraGraph-8) is closed
+12-12 20:12:09.439 D/CXCP    ( 3640): Camera2CameraController(CameraGraph-8) finalized
+12-12 20:12:09.577 I/TonoE2E ( 3640): | ui-tour | ok | every screen clean |
+12-12 20:12:09.887 I/AndroidRuntime( 3602): VM exiting with result code 0.
+12-12 20:12:09.891 D/Camera2ClientBase(  459): Camera 0: start to disconnect
+12-12 20:12:09.891 D/Camera2ClientBase(  459): Camera 0: serializationLock acquired
+12-12 20:12:09.891 D/Camera2ClientBase(  459): Camera 0: Shutting down
+12-12 20:12:09.891 D/Camera2ClientBase(  459): Camera 0: start to cacheDump

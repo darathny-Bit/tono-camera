@@ -1,0 +1,45 @@
+12-12 20:08:34.686 D/AndroidRuntime( 3602): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-12 20:08:34.691 I/AndroidRuntime( 3602): Using default boot image
+12-12 20:08:34.691 I/AndroidRuntime( 3602): Leaving lock profiling enabled
+12-12 20:08:34.797 D/AndroidRuntime( 3602): Calling main entry com.android.commands.am.Am
+12-12 20:08:38.314 I/Choreographer( 3640): Skipped 50 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:39.036 I/Choreographer( 3640): Skipped 41 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:46.512 I/Choreographer(  844): Skipped 95 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:47.494 I/Choreographer(  844): Skipped 57 frames!  The application may be doing too much work on its main thread.
+12-12 20:09:00.866 I/TonoE2E ( 3640): | layout-photo-lens | ok | no small targets, overlaps or cut text |
+12-12 20:09:23.865 I/Choreographer( 3640): Skipped 34 frames!  The application may be doing too much work on its main thread.
+12-12 20:09:25.395 I/Choreographer(  844): Skipped 35 frames!  The application may be doing too much work on its main thread.
+12-12 20:09:29.422 I/TonoE2E ( 3640): | layout-photo | ok | no small targets, overlaps or cut text |
+12-12 20:09:34.267 I/TonoE2E ( 3640): | layout-quick-panel | ok | no small targets, overlaps or cut text |
+12-12 20:09:38.106 I/TonoE2E ( 3640): | layout-look-picker | ok | no small targets, overlaps or cut text |
+12-12 20:09:43.037 I/TonoE2E ( 3640): | layout-tap-focus | ok | no small targets, overlaps or cut text |
+12-12 20:09:46.395 I/Choreographer( 3640): Skipped 33 frames!  The application may be doing too much work on its main thread.
+12-12 20:09:49.099 I/Choreographer(  844): Skipped 80 frames!  The application may be doing too much work on its main thread.
+12-12 20:09:52.611 I/Choreographer(  844): Skipped 43 frames!  The application may be doing too much work on its main thread.
+12-12 20:09:53.137 I/TonoE2E ( 3640): | layout-ui-photo-grid | ok | no small targets, overlaps or cut text |
+12-12 20:09:55.470 I/TonoE2E ( 3640): | layout-ui-lens-picker | ok | no small targets, overlaps or cut text |
+12-12 20:10:05.383 I/TonoE2E ( 3640): | layout-ui-lens-lumen28 | ok | no small targets, overlaps or cut text |
+12-12 20:10:15.841 I/TonoE2E ( 3640): | layout-ui-lens-nocturne50 | ok | no small targets, overlaps or cut text |
+12-12 20:10:25.375 I/TonoE2E ( 3640): | layout-ui-plain-ring-f2 | ok | no small targets, overlaps or cut text |
+12-12 20:10:29.512 I/TonoE2E ( 3640): | layout-ui-tap-focus-brightness | ok | no small targets, overlaps or cut text |
+12-12 20:10:31.043 I/TonoE2E ( 3640): | ui-brightness-dial | ok | exposure index after +1 on the dial: 3 |
+12-12 20:10:33.106 I/TonoE2E ( 3640): | layout-ui-brightness-plus1 | ok | no small targets, overlaps or cut text |
+12-12 20:10:41.238 I/TonoE2E ( 3640): | layout-ui-dial-back-to-aperture | ok | no small targets, overlaps or cut text |
+12-12 20:10:42.365 I/Choreographer( 1109): Skipped 54 frames!  The application may be doing too much work on its main thread.
+12-12 20:10:44.167 I/TonoE2E ( 3640): | layout-ui-dial-brightness-by-hand | ok | no small targets, overlaps or cut text |
+12-12 20:10:50.570 I/TonoE2E ( 3640): | layout-ui-ae-af-lock | ok | no small targets, overlaps or cut text |
+12-12 20:11:01.343 I/TonoE2E ( 3640): | layout-ui-metering-centre | ok | no small targets, overlaps or cut text |
+12-12 20:11:05.843 I/TonoE2E ( 3640): | layout-ui-metering-spot | ok | no small targets, overlaps or cut text |
+12-12 20:11:14.984 I/TonoE2E ( 3640): | layout-ui-quick-panel | ok | no small targets, overlaps or cut text |
+12-12 20:11:17.571 I/TonoE2E ( 3640): | layout-ui-wb-picker | ok | no small targets, overlaps or cut text |
+12-12 20:11:21.946 I/TonoE2E ( 3640): | layout-ui-look-picker | ok | no small targets, overlaps or cut text |
+12-12 20:11:27.830 I/TonoE2E ( 3640): | layout-ui-curve-editor | ok | no small targets, overlaps or cut text |
+12-12 20:11:31.271 I/TonoE2E ( 3640): | layout-ui-colour-panel | ok | no small targets, overlaps or cut text |
+12-12 20:11:35.677 I/TonoE2E ( 3640): | layout-ui-landscape-photo | ok | no small targets, overlaps or cut text |
+12-12 20:11:39.940 I/TonoE2E ( 3640): | layout-ui-landscape-quick-panel | ok | no small targets, overlaps or cut text |
+12-12 20:11:41.907 I/Choreographer( 3640): Skipped 32 frames!  The application may be doing too much work on its main thread.
+12-12 20:11:46.507 I/TonoE2E ( 3640): | layout-ui-night | ok | no small targets, overlaps or cut text |
+12-12 20:11:53.208 I/TonoE2E ( 3640): | layout-ui-video | ok | no small targets, overlaps or cut text |
+12-12 20:12:04.075 I/TonoE2E ( 3640): | layout-ui-front-camera | ok | no small targets, overlaps or cut text |
+12-12 20:12:09.577 I/TonoE2E ( 3640): | ui-tour | ok | every screen clean |
+12-12 20:12:09.887 I/AndroidRuntime( 3602): VM exiting with result code 0.
