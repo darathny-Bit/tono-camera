@@ -1,0 +1,54 @@
+12-12 20:08:33.330 I/Choreographer(  841): Skipped 38 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:33.393 D/AndroidRuntime( 3123): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-12 20:08:33.406 I/AndroidRuntime( 3123): Using default boot image
+12-12 20:08:33.406 I/AndroidRuntime( 3123): Leaving lock profiling enabled
+12-12 20:08:33.693 D/AndroidRuntime( 3123): Calling main entry com.android.commands.am.Am
+12-12 20:08:33.810 I/Choreographer(  841): Skipped 315 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:38.068 I/Choreographer( 3178): Skipped 47 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:39.071 I/Choreographer(  841): Skipped 314 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:39.973 I/Choreographer( 3178): Skipped 63 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:40.280 I/Choreographer(  841): Skipped 70 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:40.836 I/Choreographer( 3178): Skipped 44 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:41.277 I/Choreographer(  841): Skipped 57 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:44.238 I/Choreographer(  841): Skipped 172 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:46.731 I/Choreographer(  841): Skipped 137 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:48.178 I/Choreographer(  841): Skipped 86 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:50.103 I/Choreographer(  841): Skipped 82 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:52.402 I/TonoTiming( 3178): shutter id=1 t=68158
+12-12 20:08:53.351 I/Choreographer(  841): Skipped 30 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:54.207 I/Choreographer( 3942): Skipped 31 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:56.216 I/Choreographer(  841): Skipped 41 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:56.476 I/TonoTiming( 3178): captured id=1 t=72232 dt=4074
+12-12 20:08:56.478 I/TonoTiming( 3178): stage id=1 queue=0ms
+12-12 20:08:58.098 I/Choreographer(  841): Skipped 70 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:58.668 I/Choreographer(  841): Skipped 32 frames!  The application may be doing too much work on its main thread.
+12-12 20:09:00.979 I/TonoRawMerge( 3178): frames=3 ref=2 size=1856x1392 white=4000.0 black=[64.0, 64.0, 64.0, 64.0]
+12-12 20:09:21.235 I/TonoRawMerge( 3178): effective frames 2.8, scale 15.243902
+12-12 20:09:21.236 I/TonoTiming( 3178): stage id=1 merge=24758ms
+12-12 20:09:50.826 I/TonoRawMerge( 3178): developed 1856x1392 at 5006 K, exposure 0.28, black 0.0009, highlight range 0.00, viewfinder cap false, scene EV 13.0, hot pixels 0
+12-12 20:09:50.853 I/TonoTiming( 3178): stage id=1 develop=29617ms
+12-12 20:10:47.356 I/TonoTiming( 3178): stage id=1 finish=56503ms
+12-12 20:10:53.997 I/TonoTiming( 3178): stage id=1 look+lens+save=6609ms
+12-12 20:10:53.997 I/TonoTiming( 3178): saved id=1 t=189754 dt=121596 uri=content://media/external/images/media/1000000017
+12-12 20:11:00.545 I/TonoE2E ( 3178): res-12mp: grid 2px 0.02, 4px 0.08, 8px 0.20 levels (smooth 93%)
+12-12 20:11:00.547 I/TonoE2E ( 3178): | res-12mp | ok | free after 4074 ms, saved after 121596 ms; 1392x1856 (2.6 MP), mean 108, sd 56, RGB 110/111/85; grid 2px 0.02, 4px 0.08, 8px 0.20 levels (smooth 93%) |
+12-12 20:11:02.237 I/Choreographer( 5245): Skipped 33 frames!  The application may be doing too much work on its main thread.
+12-12 20:11:07.799 I/TonoTiming( 3178): shutter id=2 t=203556
+12-12 20:11:14.615 I/TonoTiming( 3178): captured id=2 t=210371 dt=6815
+12-12 20:12:24.965 I/TonoRawMerge( 3178): developed 2624x1968 at 5006 K, exposure 0.27, black 0.0010, highlight range 0.00, viewfinder cap false, scene EV 13.0, hot pixels 0
+12-12 20:12:54.766 I/Choreographer( 1116): Skipped 116 frames!  The application may be doing too much work on its main thread.
+12-12 20:12:56.289 I/Choreographer( 1784): Skipped 55 frames!  The application may be doing too much work on its main thread.
+12-12 20:13:30.003 I/Choreographer( 1116): Skipped 40 frames!  The application may be doing too much work on its main thread.
+12-12 20:13:47.594 I/TonoTiming( 3178): saved id=2 t=363351 dt=159795 uri=content://media/external/images/media/1000000020
+12-12 20:13:54.780 I/TonoE2E ( 3178): res-25mp: grid 2px 0.02, 4px 0.09, 8px 0.27 levels (smooth 95%)
+12-12 20:13:54.784 I/TonoE2E ( 3178): | res-25mp | ok | free after 6815 ms, saved after 159795 ms; 1968x2624 (5.2 MP), mean 106, sd 54, RGB 108/109/83; grid 2px 0.02, 4px 0.09, 8px 0.27 levels (smooth 95%) |
+12-12 20:13:57.852 I/Choreographer( 1116): Skipped 77 frames!  The application may be doing too much work on its main thread.
+12-12 20:14:03.239 I/TonoTiming( 3178): shutter id=3 t=378995
+12-12 20:14:10.557 I/TonoTiming( 3178): captured id=3 t=386313 dt=7318
+12-12 20:15:34.316 I/TonoRawMerge( 3178): developed 3712x2784 at 5006 K, exposure 0.27, black 0.0010, highlight range 0.00, viewfinder cap false, scene EV 13.0, hot pixels 0
+12-12 20:16:42.470 I/TonoTiming( 3178): saved id=3 t=538226 dt=159231 uri=content://media/external/images/media/1000000021
+12-12 20:16:49.153 I/TonoE2E ( 3178): res-50mp: grid 2px 0.02, 4px 0.16, 8px 0.36 levels (smooth 96%)
+12-12 20:16:49.153 I/TonoE2E ( 3178): | res-50mp | ok | free after 7318 ms, saved after 159231 ms; 2784x3712 (10.3 MP), mean 106, sd 54, RGB 108/110/83; grid 2px 0.02, 4px 0.16, 8px 0.36 levels (smooth 96%) |
+12-12 20:16:50.350 I/Choreographer( 5245): Skipped 34 frames!  The application may be doing too much work on its main thread.
+12-12 20:16:50.651 I/TonoE2E ( 3178): | res-ratio | ok | 25 MP setting gives 2.00x, 50 MP setting 4.00x the 12 MP pixels |
+12-12 20:16:50.850 I/AndroidRuntime( 3123): VM exiting with result code 0.
