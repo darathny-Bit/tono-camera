@@ -2413,14 +2413,23 @@ class MainActivity : AppCompatActivity() {
                         lap("merge")
                         dngs.forEach { it.delete() }
                         // Photo and Rich: never lighter than the viewfinder. Night stays brighter on purpose (dusk look).
-                        // Metered: the viewfinder's brightness (Night a little brighter, its dusk look).
-                        // Otherwise the developer's own choice, never lighter than the viewfinder (Photo, Rich).
+                        // Metered Photo and Rich: the viewfinder's brightness. Metered Night keeps its own
+                        // dark-scene brightness but never goes past the metered viewfinder plus a little
+                        // (a lock on a lit window stays dark; following the viewfinder outright washed
+                        // Night out, since the viewfinder lifts a dark scene to mid-grey).
+                        // Not metered: the developer's own choice, never lighter than the viewfinder (Photo, Rich).
                         val vf = if (quick || follow) viewfinderMeanLog(frames.firstOrNull(), holdStops) else null
-                        val target = if (follow) vf?.let { if (quick) it else it + ln(2.0) * Tuning.nightMeteredLiftStops } else null
-                        val cap = if (quick && target == null) vf else null
+                        val target = if (follow && quick) vf else null
+                        val cap = when {
+                            target != null -> null
+                            quick -> vf
+                            follow -> vf?.plus(ln(2.0) * Tuning.nightMeteredLiftStops)
+                            else -> null
+                        }
+                        val metered = follow && vf != null
                         var developed = RawStackDeveloper.develop(
                             merged, softHighlights = !quick, evBias = evBias, holdHighlights = holdStops > 0.0, maxMeanLog = cap,
-                            targetMeanLog = target, sampleZoom = if (target != null) rawCrop.toDouble() else 1.0,
+                            targetMeanLog = target, sampleZoom = if (metered) rawCrop.toDouble() else 1.0, exactCap = metered && !quick,
                         )
                         lap("develop")
                         rotation = RawStackDeveloper.turnOf(merged)
@@ -2445,7 +2454,7 @@ class MainActivity : AppCompatActivity() {
                         if (stacked.width != fullW) stacked = withContext(Dispatchers.Default) { enlarge(stacked!!, fullW, fullH) }
                         stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)" +
                             (if (rawCrop > 1.05f) ", cropped ${"%.2f".format(rawCrop)}x to the zoom" else "") +
-                            (if (target != null) ", brightness from the metering (${metering.id}${if (meterLock != null) ", AE/AF lock" else ""})" else "") +
+                            (if (metered) ", brightness from the metering (${metering.id}${if (meterLock != null) ", AE/AF lock" else ""})" else "") +
                             (if (lensShot != null) ", ${lensShot.style.label}" else "")
                     } catch (t: Throwable) {
                         early?.cancel(); early = null

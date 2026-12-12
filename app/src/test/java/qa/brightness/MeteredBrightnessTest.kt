@@ -110,12 +110,26 @@ class MeteredBrightnessTest {
         assertTrue("sampling the crop is closer than sampling the whole frame", kotlin.math.abs(stops(now, target)) <= kotlin.math.abs(stops(whole, target)) + 0.05)
     }
 
-    @Test fun nightSitsALiftAboveTheMeteredViewfinder() {
-        val g = 1.0
+    @Test fun nightLockOnAWindowStaysDark() {
+        // Night, locked on the window: at most the metered viewfinder plus the lift.
+        val g = 0.35
         val lift = app.tono.camera.Tuning.nightMeteredLiftStops
-        val target = vf(g) + ln(2.0) * lift
-        val now = outMeanLog(RawStackDeveloper.developer(raw(g), softHighlights = true, targetMeanLog = target))
+        val cap = vf(g) + ln(2.0) * lift
+        val own = outMeanLog(RawStackDeveloper.developer(raw(g), softHighlights = true))
+        val now = outMeanLog(RawStackDeveloper.developer(raw(g), softHighlights = true, maxMeanLog = cap, exactCap = true))
+        println("Night window lock: ${"%+.2f".format(stops(now, vf(g)))} stops vs viewfinder; the developer alone ${"%+.2f".format(stops(own, vf(g)))}")
+        assertTrue("the developer alone would lift it past the cap, or this test shows nothing", stops(own, vf(g)) > lift + 0.5)
         assertEquals("Night metered vs viewfinder + lift (stops)", lift, stops(now, vf(g)), 0.3)
+    }
+
+    @Test fun nightMeteredNeverWashesOut() {
+        // Night with a bright metered viewfinder (the viewfinder lifts a dark scene to mid-grey):
+        // the developer's own darker night brightness stays.
+        val dim = { raw(1.0, t = 0.25, iso = 400.0) }
+        val own = outMeanLog(RawStackDeveloper.developer(dim(), softHighlights = true))
+        val bright = vf(6.0) + ln(2.0) * app.tono.camera.Tuning.nightMeteredLiftStops
+        val now = outMeanLog(RawStackDeveloper.developer(dim(), softHighlights = true, maxMeanLog = bright, exactCap = true))
+        assertTrue("Night not lifted by metering (own ${"%.2f".format(own)}, now ${"%.2f".format(now)})", now <= own + 0.05)
     }
 
     @Test fun matrixIsUnchanged() {

@@ -312,14 +312,14 @@ object RawStackDeveloper {
     fun developer(
         raw: RawImage, softHighlights: Boolean, chroma: Boolean = true, darkMaxStops: Float = Tuning.darkMaxStops,
         evBias: Double = 0.0, holdHighlights: Boolean = false, chromaRadius: Int = 2, maxMeanLog: Double? = null,
-        targetMeanLog: Double? = null, sampleZoom: Double = 1.0,
+        targetMeanLog: Double? = null, sampleZoom: Double = 1.0, exactCap: Boolean = false,
     ): RawDeveloper {
         val recipe = FilmRecipe(
             id = "tono-stack", name = "Tono",
             dynamicRange = if (softHighlights) FilmRecipe.DynamicRange.DR400 else FilmRecipe.DynamicRange.DR200,
         )
         // Without colour clean-up (50 MP), Malvar gives fewer false colours than the edge-directed demosaic.
-        return RawDeveloper(raw, recipe, 1.0, targetMeanLog, chroma, directional = chroma && Tuning.directionalDemosaic, blackPoint = true, darkMaxStops = darkMaxStops, evBias = evBias, holdHighlights = holdHighlights, chromaRadius = chromaRadius, maxMeanLog = maxMeanLog, sampleZoom = sampleZoom, exactTarget = targetMeanLog != null)
+        return RawDeveloper(raw, recipe, 1.0, targetMeanLog, chroma, directional = chroma && Tuning.directionalDemosaic, blackPoint = true, darkMaxStops = darkMaxStops, evBias = evBias, holdHighlights = holdHighlights, chromaRadius = chromaRadius, maxMeanLog = maxMeanLog, sampleZoom = sampleZoom, exactTarget = targetMeanLog != null || exactCap)
     }
 
     /**
@@ -331,9 +331,9 @@ object RawStackDeveloper {
     suspend fun develop(
         raw: RawImage, softHighlights: Boolean, chroma: Boolean = true, darkMaxStops: Float = Tuning.darkMaxStops,
         evBias: Double = 0.0, holdHighlights: Boolean = false, chromaRadius: Int = 2, maxMeanLog: Double? = null,
-        targetMeanLog: Double? = null, sampleZoom: Double = 1.0,
+        targetMeanLog: Double? = null, sampleZoom: Double = 1.0, exactCap: Boolean = false,
     ): android.graphics.Bitmap = withContext(Dispatchers.Default) {
-        val dev = developer(raw, softHighlights, chroma, darkMaxStops, evBias, holdHighlights, chromaRadius, maxMeanLog, targetMeanLog, sampleZoom)
+        val dev = developer(raw, softHighlights, chroma, darkMaxStops, evBias, holdHighlights, chromaRadius, maxMeanLog, targetMeanLog, sampleZoom, exactCap)
         dev.prepare()
         val bmp = android.graphics.Bitmap.createBitmap(dev.outWidth, dev.outHeight, android.graphics.Bitmap.Config.ARGB_8888)
         coroutineScope {

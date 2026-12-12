@@ -758,17 +758,19 @@ class EndToEndTest {
             return uri
         }
 
-        // 12 MP, with the dial at 0 and at +1 on top of the same lock: the photo must follow.
+        // 12 MP, with the dial at 0 and at -1 on top of the same lock: the photo must follow.
+        // (-1, not +1: the emulator's scene is bright, and +1 runs into white.)
         launch { it.putInt("resLevel", 0).putString("metering", "matrix") }
         val base = lockedShot("photo-12mp")
-        onUi { a -> a.setEvForTests(1.0) }
+        onUi { a -> a.setEvForTests(-1.0) }
         Thread.sleep(1200)
-        val (_, plusUri) = scenarioShot("lock-photo-12mp-plus1")
+        val (_, minusUri) = scenarioShot("lock-photo-12mp-minus1")
         if (base != null) {
-            val a = meanLuma(base); val b = meanLuma(plusUri)
-            record("lock-dial", if (b > a * 1.12) "ok" else "FAIL", "mean %.0f at 0, %.0f at +1 on the lock".format(a, b))
-            if (b <= a * 1.12) problems += "dial +1 on the lock did not brighten the photo (%.0f -> %.0f)".format(a, b)
+            val a = meanLuma(base); val b = meanLuma(minusUri)
+            record("lock-dial", if (b < a * 0.88) "ok" else "FAIL", "mean %.0f at 0, %.0f at -1 on the lock".format(a, b))
+            if (b >= a * 0.88) problems += "dial -1 on the lock did not darken the photo (%.0f -> %.0f)".format(a, b)
         }
+        onUi { a -> a.setEvForTests(0.0) }
         // A resolution change rebinds the camera but keeps the lock.
         click(R.id.btnMore); click(R.id.btnRes); click(R.id.btnMore)
         waitForPreview("25 MP rebind")
@@ -782,13 +784,23 @@ class EndToEndTest {
         close()
 
         launch { it.putInt("resLevel", 0).putBoolean("rich", true) }; lockedShot("rich"); close()
+        prefs.edit().putBoolean("rich", false).commit()
         launch { it.putInt("resLevel", 1) }; lockedShot("25mp"); close()
         launch { it.putInt("resLevel", 2) }; lockedShot("50mp"); close()
-        launch { it.putInt("resLevel", 0) }; mode(0); lockedShot("night"); close()
+        launch { it.putInt("resLevel", 0) }; mode(0)
+        lockedShot("night")?.let { uri ->
+            // Night follows the lock but must not wash out (the viewfinder lifts a dark scene to mid-grey).
+            val m = meanLuma(uri)
+            record("lock-night-brightness", if (m < 215) "ok" else "FAIL", "mean %.0f".format(m))
+            if (m >= 215) problems += "locked Night washed out (mean %.0f)".format(m)
+        }
+        close()
         for (lens in listOf("lumen28", "nocturne50")) {
             launch { it.putInt("resLevel", 0).putString("lens", lens).putString("aperture_$lens", "2.0") }
             lockedShot("lens-$lens"); close()
         }
+        // The lens style is a saved setting: take it off for the shots after this.
+        prefs.edit().remove("lens").commit()
         launch { it.putInt("resLevel", 0).putString("look", "film") }; lockedShot("film-raw"); close()
         ctx.getSharedPreferences("tono_recipes", Context.MODE_PRIVATE).edit().putBoolean("raw", false).commit()
         launch { it.putInt("resLevel", 0).putString("look", "film") }; lockedShot("film-jpeg"); close()

@@ -38,8 +38,8 @@ object Tuning {
     @Volatile var matchViewfinder = true
     /**
      * When the photographer meters (Spot, Centre-weighted, a tap or the AE/AF lock), the RAW
-     * develop matches the viewfinder's brightness exactly instead of choosing its own. Night adds
-     * [nightMeteredLiftStops] on top, for its usual dusk look.
+     * develop matches the viewfinder's brightness exactly instead of choosing its own. Night keeps
+     * its own brightness but at most [nightMeteredLiftStops] above the metered viewfinder.
      */
     @Volatile var followMetering = true
     @Volatile var nightMeteredLiftStops = 0.5
