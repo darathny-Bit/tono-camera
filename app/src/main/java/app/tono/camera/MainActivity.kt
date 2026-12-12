@@ -95,7 +95,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var focusRing: FocusRing
     private lateinit var faceBoxes: FaceBoxes
-    private lateinit var grid: View
+    private lateinit var grid: GridOverlay
     private lateinit var shutter: ShutterButton
     private lateinit var thumbnail: ImageView
     private lateinit var zoomChips: LinearLayout
