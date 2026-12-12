@@ -99,7 +99,22 @@ class FocusRing @JvmOverloads constructor(
         invalidate()
     }
 
+    /** Spot metering: a faint fine circle where the spot is (null hides it). */
+    private var spot: Pair<Float, Float>? = null
+    private val spotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.WHITE
+        alpha = 110
+        strokeWidth = dp(1f)
+    }
+
+    fun spotAt(p: Pair<Float, Float>?) {
+        spot = p
+        invalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
+        spot?.let { (x, y) -> canvas.drawCircle(x, y, dp(14f), spotPaint) }
         if (alphaNow <= 0f) return
         paint.alpha = (alphaNow * 255).toInt()
         canvas.drawCircle(cx, cy, radius, paint)

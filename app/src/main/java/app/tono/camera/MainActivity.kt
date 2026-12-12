@@ -137,6 +137,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var apertureWheel: ApertureWheel
     private lateinit var btnWb: TextView
     private lateinit var btnRes: TextView
+    private lateinit var btnMeter: ImageButton
     private lateinit var btnHdr: TextView
     private lateinit var btnRich: TextView
     private lateinit var wbPicker: LinearLayout
@@ -271,6 +272,7 @@ class MainActivity : AppCompatActivity() {
         countdown = findViewById(R.id.countdown)
         recTime = findViewById(R.id.recTime)
         lockBadge = findViewById(R.id.lockBadge)
+        btnMeter = findViewById(R.id.btnMeter)
         shutterBlink = findViewById(R.id.shutterBlink)
         updateBanner = findViewById(R.id.updateBanner)
         previewView.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -316,6 +318,14 @@ class MainActivity : AppCompatActivity() {
             grid.visibility = if (show) View.VISIBLE else View.GONE
             prefs.edit().putBoolean("grid", show).apply()
             markOn(btnGrid, show)
+            tap(it)
+        }
+
+        // Metering: Matrix -> Centre-weighted -> Spot, kept between launches.
+        metering = Metering.of(prefs.getString("metering", null))
+        updateMeterButton()
+        btnMeter.setOnClickListener {
+            setMetering(metering.next())
             tap(it)
         }
 
@@ -461,7 +471,7 @@ class MainActivity : AppCompatActivity() {
         // Full-resolution capture is for plain photos; lens styles work at the standard size.
         if ((st == null) != (before == null) && hiResWanted() && mode == Mode.PHOTO) {
             lensStyle = st
-            bindCamera()
+            bindCamera(keepLock = true)
         }
         prefs.edit().putString("lens", st?.id).putString("lensAperture", lensAperture.toString()).apply()
         buildLensBar()
@@ -526,7 +536,7 @@ class MainActivity : AppCompatActivity() {
         // Film recipes: opens the recipe list; the chip shows the recipe in use.
         lookPicker.addView(pickerChip(getString(R.string.look_film), look is FilmLook) {
             lookPicker.visibility = View.GONE
-            RecipeSheet(this@MainActivity, recipes, rawNote, onRawChanged = { bindCamera() }) { r -> setLook(FilmLook(r)) }.showPicker()
+            RecipeSheet(this@MainActivity, recipes, rawNote, onRawChanged = { bindCamera(keepLock = true) }) { r -> setLook(FilmLook(r)) }.showPicker()
         })
         btnLook.text = look.label
     }
@@ -537,7 +547,7 @@ class MainActivity : AppCompatActivity() {
         prefs.edit().putString("look", if (l is FilmLook) FILM_LOOK else l.id).apply()
         buildLookPicker()
         applyLookToPreview()
-        if (rebind && mode == Mode.PHOTO) bindCamera()
+        if (rebind && mode == Mode.PHOTO) bindCamera(keepLock = true)
     }
 
     private fun lookFailed(reason: String) {
@@ -676,9 +686,14 @@ class MainActivity : AppCompatActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
+    /**
+     * [keepLock]: a rebind on the same camera (resolution, Rich, film RAW, after a full-sensor
+     * shot) keeps the AE/AF lock; a mode, camera or lens change ends it.
+     */
     @SuppressLint("RestrictedApi")
-    private fun bindCamera() {
+    private fun bindCamera(keepLock: Boolean = false) {
         val provider = cameraProvider ?: return
+        if (!keepLock) releaseLock(rebase = false)
         provider.unbindAll()
         effect?.close()
         effect = null
@@ -797,7 +812,7 @@ class MainActivity : AppCompatActivity() {
                 provider.unbindAll()
                 newEffect?.close()
                 effect = null
-                bindCamera()
+                bindCamera(keepLock)
                 return
             }
             Log.e(TAG, "Bind with look failed, retrying without", t)
@@ -816,17 +831,28 @@ class MainActivity : AppCompatActivity() {
         updateResLabel()
         btnWb.text = wbLabel(wbMode)
         setupZoomChips()
-        focusPoint = null
-        focusLocked = false
+        val kept = meterLock != null
+        if (!kept) {
+            focusPoint = null
+            focusLocked = false
+        }
         buildLensBar()
         // A rebind for a lens hop already carries its zoom; otherwise frame for the lens style.
         if (activeLens() != null && lens == Lens.MAIN) applyLensFraming()
         else if (activeLens() != null) zoomChips.visibility = View.GONE
-        resetExposure()
+        if (kept) {
+            // The held exposure and focus are in the capture options again; the dial keeps its setting.
+            setEv(evShown)
+            showLockBadge()
+        } else {
+            resetExposure()
+            if (hintJob?.isActive != true) lockBadge.visibility = View.GONE
+            focusRing.hide()
+            previewView.post { applyBaseMetering() }
+        }
         btnFlash.visibility =
             if (mode == Mode.PHOTO && hasFlash()) View.VISIBLE
             else View.GONE
-        lockBadge.visibility = View.GONE
     }
 
     @OptIn(ExperimentalCamera2Interop::class)
@@ -838,7 +864,9 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     focusDioptres = result.get(CaptureResult.LENS_FOCUS_DISTANCE)
                     result.get(CaptureResult.CONTROL_AE_STATE)?.let {
-                        aeFlashRequired = it == CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED
+                        aeState = it
+                        // Locked (manual exposure) the camera stops reporting this: keep the lock's own answer.
+                        if (meterLock == null) aeFlashRequired = it == CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED
                     }
                     lastSettled = MaxResCapture.settledFrom(result)
                     val ts = result.get(CaptureResult.SENSOR_TIMESTAMP) ?: return
@@ -922,6 +950,7 @@ class MainActivity : AppCompatActivity() {
                 options.setCaptureRequestOption(CaptureRequest.SENSOR_FRAME_DURATION, t)
                 options.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, true)
             }
+            addLockOptions(options)
             if (CameraMetadata.TONEMAP_MODE_PRESET_CURVE !in modes) {
                 tonemapStatus = "phone default (no sRGB preset; RAW photos use Tono's own curve)"
                 Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(options.build())
@@ -1000,7 +1029,24 @@ class MainActivity : AppCompatActivity() {
         }
         val z = cam.cameraInfo.zoomState.value
         val r = effective / zoomBase()
+        if (z != null) releaseLockOnLensChange(z.zoomRatio * zoomBase(), effective)
         cam.cameraControl.setZoomRatio(if (z != null) r.coerceIn(z.minZoomRatio, z.maxZoomRatio) else r)
+    }
+
+    /**
+     * Which physical camera an effective zoom uses: ultrawide below 1x, telephoto from its own
+     * zoom (only where there is one), the main camera between. One logical camera can switch
+     * between them while zooming, and each has its own aperture and focus.
+     */
+    private fun zoomBand(effective: Float): Int = when {
+        effective < 0.99f -> 0
+        teleInfo != null && effective >= lensBase(Lens.TELE) - 0.05f -> 2
+        else -> 1
+    }
+
+    /** A zoom onto another physical camera ends the AE/AF lock, like a lens change. */
+    private fun releaseLockOnLensChange(from: Float, to: Float) {
+        if ((meterLock != null || lockPending) && zoomBand(from) != zoomBand(to)) releaseLock()
     }
 
     private fun setupZoomChips() {
@@ -1107,6 +1153,7 @@ class MainActivity : AppCompatActivity() {
                     return true
                 }
                 val next = (effective / zoomBase()).coerceIn(z.minZoomRatio, z.maxZoomRatio)
+                releaseLockOnLensChange(z.zoomRatio * zoomBase(), next * zoomBase())
                 cam.cameraControl.setZoomRatio(next)
                 return true
             }
@@ -1125,12 +1172,13 @@ class MainActivity : AppCompatActivity() {
                     }
                     return true
                 }
-                focusAt(e.x, e.y, lock = false)
+                // A tap ends an AE/AF lock and focuses and meters at the new point, like the Pixel.
+                focusAt(e.x, e.y)
                 return true
             }
 
             override fun onLongPress(e: MotionEvent) {
-                focusAt(e.x, e.y, lock = true)
+                lockAt(e.x, e.y)
             }
 
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
@@ -1147,23 +1195,291 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun focusAt(x: Float, y: Float, lock: Boolean) {
+    /**
+     * The focus and metering action for a point on the viewfinder: focus (and white balance) at
+     * the point, exposure as the metering mode says: Matrix meters a box at the point, Spot a
+     * small spot at the point, Centre-weighted the middle of the frame.
+     */
+    private fun pointAction(x: Float, y: Float): FocusMeteringAction.Builder {
+        val f = previewView.meteringPointFactory
+        val focus = f.createPoint(x, y, Metering.TAP_SIZE)
+        val ae = when (metering) {
+            Metering.MATRIX -> null
+            Metering.SPOT -> f.createPoint(x, y, Metering.SPOT_SIZE)
+            Metering.CENTRE -> f.createPoint(previewView.width / 2f, previewView.height / 2f, Metering.CENTRE_SIZE)
+        }
+        return if (ae == null) {
+            FocusMeteringAction.Builder(focus, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE or FocusMeteringAction.FLAG_AWB)
+        } else {
+            FocusMeteringAction.Builder(focus, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AWB)
+                .addPoint(ae, FocusMeteringAction.FLAG_AE)
+        }.disableAutoCancel()
+    }
+
+    /**
+     * What the camera meters on when nothing is tapped: the whole frame (Matrix, the phone's own
+     * metering), the middle (Centre-weighted) or a spot in the middle (Spot). Focus goes back to
+     * continuous auto focus.
+     */
+    private fun applyBaseMetering() {
         val cam = camera ?: return
-        val point = previewView.meteringPointFactory.createPoint(x, y)
-        val builder = FocusMeteringAction.Builder(
-            point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE or FocusMeteringAction.FLAG_AWB
-        )
-        if (lock) builder.disableAutoCancel()
-        else builder.setAutoCancelDuration(5, java.util.concurrent.TimeUnit.SECONDS)
-        cam.cameraControl.startFocusAndMetering(builder.build())
-        focusPoint = Triple(x / previewView.width, y / previewView.height, android.os.SystemClock.elapsedRealtime())
-        focusLocked = lock
+        if (meterLock != null || lockPending) return
+        meterResetJob?.cancel()
+        focusPoint = null
         focusFromFace = false
-        focusRing.show(x, y, locked = lock)
-        lockBadge.visibility = if (lock) View.VISIBLE else View.GONE
-        if (!lock) resetExposure()
+        val f = previewView.meteringPointFactory
+        val cx = previewView.width / 2f; val cy = previewView.height / 2f
+        focusRing.spotAt(if (metering == Metering.SPOT) cx to cy else null)
+        if (metering == Metering.MATRIX) {
+            cam.cameraControl.cancelFocusAndMetering()
+            return
+        }
+        val size = if (metering == Metering.SPOT) Metering.SPOT_SIZE else Metering.CENTRE_SIZE
+        val action = FocusMeteringAction.Builder(f.createPoint(cx, cy, size), FocusMeteringAction.FLAG_AE).disableAutoCancel().build()
+        // A camera that is still opening turns the request down: try again for a moment.
+        meterResetJob = lifecycleScope.launch {
+            repeat(8) {
+                if (camera !== cam || meterLock != null || lockPending || focusPoint != null) return@launch
+                val fut = cam.cameraControl.startFocusAndMetering(action)
+                val t0 = android.os.SystemClock.elapsedRealtime()
+                while (!fut.isDone && android.os.SystemClock.elapsedRealtime() - t0 < 1500) delay(30)
+                val ok = fut.isDone && runCatching { fut.get() }.isSuccess
+                if (ok || !fut.isDone) return@launch
+                delay(300)
+            }
+            Log.w(TAG, "Metering (${metering.id}) not applied: the camera kept refusing")
+        }
+    }
+
+    /** Back to the metering mode's own metering after [ms] (the tap's or face's hold). */
+    private fun scheduleBaseMetering(ms: Long) {
+        meterResetJob?.cancel()
+        meterResetJob = lifecycleScope.launch {
+            delay(ms)
+            applyBaseMetering()
+        }
+    }
+
+    /** A tap: focus and meter at the point for 5 s. Ends an AE/AF lock. */
+    private fun focusAt(x: Float, y: Float) {
+        val cam = camera ?: return
+        releaseLock(rebase = false)
+        cam.cameraControl.startFocusAndMetering(pointAction(x, y).build())
+        scheduleBaseMetering(5000)
+        focusPoint = Triple(x / previewView.width, y / previewView.height, android.os.SystemClock.elapsedRealtime())
+        focusLocked = false
+        focusFromFace = false
+        focusRing.show(x, y, locked = false)
+        focusRing.spotAt(if (metering == Metering.SPOT) x to y else null)
+        resetExposure()
         showExposureBar()
     }
+
+    // ---------------------------------------------------------------- AE/AF lock
+
+    /** The long-press lock in force, or null. Read by the capture paths on the camera thread too. */
+    @Volatile private var meterLock: ExposureLock? = null
+    /** A long press is waiting for focus and exposure to settle before it locks them. */
+    private var lockPending = false
+    private var lockJob: Job? = null
+    private var meterResetJob: Job? = null
+    /** A flash frame needs the camera's own auto exposure (pre-flash metering); focus stays locked. */
+    @Volatile private var lockSuspended = false
+    /** The viewfinder's auto exposure state, from the preview frames. */
+    @Volatile private var aeState: Int? = null
+    private var metering = Metering.MATRIX
+
+    /**
+     * Long press: focus and meter at the point, wait for both to settle, then hold them while
+     * the picture is reframed (Pixel-style AE/AF lock). The brightness dial still works on top;
+     * a tap elsewhere, a mode change, a lens change or a new metering mode ends it.
+     */
+    private fun lockAt(x: Float, y: Float) {
+        val cam = camera ?: return
+        if (busy) return // never change the exposure in the middle of a burst
+        releaseLock(rebase = false)
+        meterResetJob?.cancel()
+        resetExposure()
+        lockPending = true
+        focusPoint = Triple(x / previewView.width, y / previewView.height, android.os.SystemClock.elapsedRealtime())
+        focusLocked = true
+        focusFromFace = false
+        focusRing.show(x, y, locked = false)
+        focusRing.spotAt(if (metering == Metering.SPOT) x to y else null)
+        previewView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        val future = cam.cameraControl.startFocusAndMetering(pointAction(x, y).build())
+        showExposureBar()
+        lockJob = lifecycleScope.launch {
+            // Focus first (at most 2 s), then a few frames for the exposure to settle on the point.
+            val t0 = android.os.SystemClock.elapsedRealtime()
+            while (!future.isDone && android.os.SystemClock.elapsedRealtime() - t0 < 2000) delay(30)
+            delay(200)
+            val t1 = android.os.SystemClock.elapsedRealtime()
+            while (android.os.SystemClock.elapsedRealtime() - t1 < 1000) {
+                val st = aeState
+                if (st == CaptureResult.CONTROL_AE_STATE_CONVERGED || st == CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED ||
+                    st == CaptureResult.CONTROL_AE_STATE_LOCKED) break
+                delay(30)
+            }
+            val settled = lastSettled
+            lockPending = false
+            if (camera !== cam) { focusLocked = false; return@launch }
+            val lock = makeLock(cam, settled, x / previewView.width, y / previewView.height)
+            meterLock = lock
+            Log.i(TAG, "AE/AF lock: ${lock.describe(0.0)} (${metering.id})")
+            // Without manual focus, CameraX's focus hold at the press stays (it never auto-cancels).
+            useNeutralTonemap()
+            focusRing.show(x, y, locked = true)
+            showLockBadge()
+        }
+    }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun makeLock(cam: Camera, settled: MaxResCapture.Settled?, u: Float, v: Float): ExposureLock {
+        val info = Camera2CameraInfo.from(cam.cameraInfo)
+        val caps = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
+        val manual = CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR in caps
+        val isoR = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+        val expR = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+        val minFocus = info.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
+        val t = settled?.exposureNs
+        val iso = settled?.iso
+        val manualExposure = manual && t != null && iso != null && isoR != null && expR != null
+        val focus = settled?.focusDioptres
+        return ExposureLock(
+            exposureNs = t ?: 0L, iso = iso ?: 0,
+            focusDioptres = focus,
+            manualExposure = manualExposure,
+            // Fixed-focus cameras (minimum focus distance 0) have nothing to lock.
+            manualFocus = manual && focus != null && minFocus > 0f,
+            isoMin = isoR?.lower ?: 0, isoMax = isoR?.upper ?: 0,
+            timeMinNs = expR?.lower ?: 0L, timeMaxNs = expR?.upper ?: 0L,
+            flashRequired = aeFlashRequired,
+            u = u, v = v,
+        )
+    }
+
+    /**
+     * The lock's part of the camera's capture options (the preview and every photo frame): the
+     * held exposure with the dial on top, and the held focus distance. Nothing while a Night or
+     * low-ISO plan sets its own exposure (it starts from the locked one), and no exposure part
+     * while a flash frame runs its pre-flash.
+     */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun addLockOptions(options: CaptureRequestOptions.Builder) {
+        val lk = meterLock ?: return
+        if (lk.manualFocus && lk.focusDioptres != null) {
+            options.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF)
+            options.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, lk.focusDioptres)
+        }
+        if (lockSuspended || manualNight != null) return
+        if (lk.manualExposure) {
+            val (t, iso) = lk.at(evShown)
+            options.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
+            options.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, t)
+            options.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, iso)
+            options.setCaptureRequestOption(CaptureRequest.SENSOR_FRAME_DURATION, lk.frameDurationFor(t))
+        } else {
+            // The camera's own AE lock; exposure compensation (the dial) still applies on top.
+            options.setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, true)
+        }
+    }
+
+    /** Ends the AE/AF lock. [rebase]: go back to the metering mode's own metering. */
+    private fun releaseLock(rebase: Boolean = true) {
+        lockJob?.cancel()
+        lockJob = null
+        val had = meterLock != null || lockPending
+        lockPending = false
+        if (!had) return
+        meterLock = null
+        focusLocked = false
+        lockBadge.visibility = View.GONE
+        focusRing.hide()
+        useNeutralTonemap()
+        Log.i(TAG, "AE/AF lock released")
+        if (rebase) applyBaseMetering()
+    }
+
+    /** For a flash frame: the camera's auto exposure runs the pre-flash; focus stays locked. */
+    private suspend fun suspendLockForFlash() {
+        if (meterLock == null || lockSuspended) return
+        lockSuspended = true
+        withContext(Dispatchers.Main) { useNeutralTonemap() }
+        delay(200)
+    }
+
+    private suspend fun resumeLockAfterFlash() {
+        if (!lockSuspended) return
+        lockSuspended = false
+        withContext(Dispatchers.Main) { useNeutralTonemap() }
+    }
+
+    /** The gold "AE/AF LOCK" chip over the viewfinder while the lock holds. */
+    private fun showLockBadge() {
+        hintJob?.cancel()
+        lockBadge.text = getString(R.string.locked)
+        lockBadge.setBackgroundResource(R.drawable.bg_chip_selected)
+        lockBadge.setTextColor(0xFF000000.toInt())
+        lockBadge.alpha = 1f
+        lockBadge.visibility = View.VISIBLE
+    }
+
+    private var hintJob: Job? = null
+
+    /** A short note in the same place as the lock chip (e.g. the new metering mode), then gone. */
+    private fun showHint(text: String) {
+        if (meterLock != null) return
+        hintJob?.cancel()
+        lockBadge.text = text
+        lockBadge.setBackgroundResource(R.drawable.bg_chip)
+        lockBadge.setTextColor(getColor(R.color.fg))
+        lockBadge.alpha = 1f
+        lockBadge.visibility = View.VISIBLE
+        hintJob = lifecycleScope.launch {
+            delay(1400)
+            lockBadge.animate().alpha(0f).setDuration(250).withEndAction {
+                if (meterLock == null) { lockBadge.visibility = View.GONE; lockBadge.alpha = 1f }
+            }.start()
+        }
+    }
+
+    private fun setMetering(m: Metering) {
+        metering = m
+        prefs.edit().putString("metering", m.id).apply()
+        updateMeterButton()
+        releaseLock(rebase = false)
+        applyBaseMetering()
+        showHint(m.label)
+    }
+
+    private fun updateMeterButton() {
+        btnMeter.setImageResource(
+            when (metering) {
+                Metering.MATRIX -> R.drawable.ic_meter_matrix
+                Metering.CENTRE -> R.drawable.ic_meter_centre
+                Metering.SPOT -> R.drawable.ic_meter_spot
+            }
+        )
+        btnMeter.contentDescription = metering.label
+        markOn(btnMeter, metering != Metering.MATRIX)
+    }
+
+    /**
+     * The photo should follow the camera's metering (Spot, Centre-weighted, a tap or the lock):
+     * the RAW develop then matches the viewfinder's brightness instead of choosing its own.
+     */
+    private fun meteringDirected(): Boolean {
+        if (meterLock != null || metering != Metering.MATRIX) return true
+        val (_, _, at) = focusPoint ?: return false
+        return !focusFromFace && android.os.SystemClock.elapsedRealtime() - at < 5500
+    }
+
+    /** Tests: the lock in force, the metering mode. */
+    fun meterLockForTests(): ExposureLock? = meterLock
+    fun meteringForTests(): Metering = metering
+    /** Tests: the brightness dial set to [v] stops, as if turned by hand. */
+    fun setEvForTests(v: Double) = setEv(v)
 
     // ---------------------------------------------------------------- exposure
 
@@ -1223,6 +1539,8 @@ class MainActivity : AppCompatActivity() {
         camera?.cameraControl?.setExposureCompensationIndex(index)
         evShown = index * step
         updateEvReset()
+        // Locked: the dial moves the held exposure (manual exposure ignores compensation).
+        if (meterLock?.manualExposure == true) useNeutralTonemap()
     }
 
     /** The brightness set on the dial (stops), as last asked for. */
@@ -1245,13 +1563,15 @@ class MainActivity : AppCompatActivity() {
      * same exposure and tone as the preview, the brightness slider included). [heldStops]: the frames
      * were shot that much darker to keep the highlights. Null when off or unreadable.
      */
-    private fun viewfinderMeanLog(jpeg: ByteArray?, heldStops: Double): Double? {
+    private fun viewfinderMeanLog(jpeg: ByteArray?, heldStops: Double, crop: Float = 1f): Double? {
         if (!Tuning.matchViewfinder || jpeg == null) return null
         return try {
             val small = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = 8 }) ?: return null
-            val px = IntArray(small.width * small.height)
-            small.getPixels(px, 0, small.width, 0, 0, small.width, small.height)
-            val w = small.width; val h = small.height
+            // [crop]: the frame was shot wider than the viewfinder (high-res crop shots): measure its middle only.
+            val w = (small.width / crop.coerceAtLeast(1f)).roundToInt().coerceIn(8, small.width)
+            val h = (small.height / crop.coerceAtLeast(1f)).roundToInt().coerceIn(8, small.height)
+            val px = IntArray(w * h)
+            small.getPixels(px, 0, w, (small.width - w) / 2, (small.height - h) / 2, w, h)
             small.recycle()
             RawDeveloper.viewfinderMeanLog(px, w, h, heldStops)
         } catch (t: Throwable) { Log.w(TAG, "viewfinder brightness", t); null }
@@ -1270,6 +1590,7 @@ class MainActivity : AppCompatActivity() {
         cam.cameraControl.setExposureCompensationIndex(0)
         evShown = 0.0
         updateEvReset()
+        if (meterLock?.manualExposure == true) useNeutralTonemap()
         if (dialEv || !lensAllowed()) showEvDial()
     }
 
@@ -1410,7 +1731,7 @@ class MainActivity : AppCompatActivity() {
         facesAt = now
         faceBoxes.show(main, found.filter { it !== main })
         val tapActive = focusPoint?.let { (_, _, at) -> !focusFromFace && (focusLocked || now - at < 5500) } ?: false
-        if (tapActive || busy) return
+        if (tapActive || busy || meterLock != null || lockPending) return
         val last = lastFaceFocus
         val moved = last == null || kotlin.math.hypot(main.centerX() - last.centerX(), main.centerY() - last.centerY()) > 0.06f * maxOf(vw, vh) ||
             kotlin.math.abs(main.width() - last.width()) > 0.25f * last.width()
@@ -1423,10 +1744,18 @@ class MainActivity : AppCompatActivity() {
         // Meter on the face itself (a point sized to the face), focus on its middle.
         val size = (maxOf(main.width(), main.height()) / maxOf(vw, vh)).coerceIn(0.05f, 0.3f)
         val point = factory.createPoint(main.centerX(), main.centerY(), size)
-        cam.cameraControl.startFocusAndMetering(
+        // Matrix meters on the face; Centre-weighted and Spot keep their own metering (the face only gets focus).
+        val builder = if (metering == Metering.MATRIX) {
             FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
-                .setAutoCancelDuration(3, java.util.concurrent.TimeUnit.SECONDS).build()
-        )
+        } else {
+            val cx = previewView.width / 2f; val cy = previewView.height / 2f
+            FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF).addPoint(
+                factory.createPoint(cx, cy, if (metering == Metering.SPOT) Metering.SPOT_SIZE else Metering.CENTRE_SIZE),
+                FocusMeteringAction.FLAG_AE,
+            )
+        }
+        cam.cameraControl.startFocusAndMetering(builder.disableAutoCancel().build())
+        scheduleBaseMetering(3000)
         focusPoint = Triple(main.centerX() / vw, main.centerY() / vh, now)
         focusFromFace = true
         focusLocked = false
@@ -1613,7 +1942,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun flashWillFire(): Boolean =
         mode == Mode.PHOTO && hasFlash() &&
-            (flashMode == ImageCapture.FLASH_MODE_ON || (flashMode == ImageCapture.FLASH_MODE_AUTO && aeFlashRequired))
+            (flashMode == ImageCapture.FLASH_MODE_ON || (flashMode == ImageCapture.FLASH_MODE_AUTO && (meterLock?.flashRequired ?: aeFlashRequired)))
 
     private fun hasFlash() = camera?.cameraInfo?.hasFlashUnit() == true || fakeFlashUnitForTests
 
@@ -1650,6 +1979,8 @@ class MainActivity : AppCompatActivity() {
                     takeFusedFlash(ic, shot, chosenLook, mirror, lensShot, rawCrop)
                     return@launch
                 }
+                // AE/AF lock: the flash frame needs the camera's pre-flash metering; focus stays locked.
+                suspendLockForFlash()
                 val (bytes, rot) = if (ic.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG) {
                     val dir = java.io.File(cacheDir, "flash").apply { mkdirs() }
                     val dng = java.io.File(dir, "$shot.dng"); val jpg = java.io.File(dir, "$shot.jpg")
@@ -1658,6 +1989,7 @@ class MainActivity : AppCompatActivity() {
                         jpg.readBytes() to 0
                     } finally { dng.delete(); jpg.delete() }
                 } else withFrameTimeout { captureJpeg(ic) } ?: run { recoverFromStuckCapture(0); error("flash frame never arrived") }
+                resumeLockAfterFlash()
                 CaptureTimings.captured(shot)
                 busy = false
                 processing(+1)
@@ -1675,6 +2007,7 @@ class MainActivity : AppCompatActivity() {
                     processing(-1)
                 }
             } catch (t: Throwable) {
+                resumeLockAfterFlash()
                 Log.e(TAG, "Flash capture failed", t)
                 flashStatus = "flash shot failed: ${t.javaClass.simpleName}: ${t.message}"
                 busy = false
@@ -1710,7 +2043,7 @@ class MainActivity : AppCompatActivity() {
                 CaptureTimings.captured(shot)
                 countdown.visibility = View.GONE
                 countdown.textSize = 96f
-                bindCamera()
+                bindCamera(keepLock = true)
                 busy = false
                 val (uri, thumb) = PhotoDeveloper.developAndSave(
                     applicationContext, bytes, rotation, false, chosenLook, null,
@@ -1724,7 +2057,7 @@ class MainActivity : AppCompatActivity() {
                 maxResReport += " | last shot failed: ${t.message}"
                 countdown.visibility = View.GONE
                 countdown.textSize = 96f
-                bindCamera()
+                bindCamera(keepLock = true)
                 busy = false
                 Toast.makeText(applicationContext, "50 MP shot failed: ${t.message}", Toast.LENGTH_LONG).show()
             }
@@ -1748,6 +2081,7 @@ class MainActivity : AppCompatActivity() {
         val lensShot = currentLensShot()
         lensDepthWarning(lensShot)
         val evBias = userEv()
+        val follow = Tuning.followMetering && meteringDirected()
         blink()
         // The same guide as Night: ring, countdown and the dot to keep centred while the frames are taken.
         val count = superFrames()
@@ -1865,7 +2199,10 @@ class MainActivity : AppCompatActivity() {
                         val dev = RawStackDeveloper.develop(
                             mosaic, softHighlights = false, chroma = chroma, evBias = evBias,
                             holdHighlights = holdStops > 0.0, chromaRadius = if (big) 4 else 2,
-                            maxMeanLog = viewfinderMeanLog(frames.firstOrNull(), holdStops),
+                            // Metered: match the viewfinder (the frames were shot at 1x for a crop: its middle).
+                            maxMeanLog = if (follow) null else viewfinderMeanLog(frames.firstOrNull(), holdStops),
+                            targetMeanLog = if (follow) viewfinderMeanLog(frames.firstOrNull(), holdStops, crop) else null,
+                            sampleZoom = if (follow) crop.toDouble() else 1.0,
                         )
                         if (holdStops > 0.0) SuperRes.lastReport += "; highlights held ${"%.1f".format(holdStops)} stops"
                         if (big && !chroma) SuperRes.lastReport += "; no colour clean-up (memory)"
@@ -1938,6 +2275,8 @@ class MainActivity : AppCompatActivity() {
         val priorIndex = exposure?.exposureCompensationIndex ?: 0
         // The RAW develop sets its own brightness, so the slider is passed on to it as stops.
         val evBias = userEv()
+        // The photographer metered (Spot, Centre-weighted, a tap or the AE/AF lock): the photo follows it.
+        val follow = Tuning.followMetering && meteringDirected()
         val hdr = !quick && nightHdr()
         // Lens style (plain Photo only): blur and character on top of the merged frame.
         val lensShot = if (photo) currentLensShot() else null
@@ -2074,8 +2413,15 @@ class MainActivity : AppCompatActivity() {
                         lap("merge")
                         dngs.forEach { it.delete() }
                         // Photo and Rich: never lighter than the viewfinder. Night stays brighter on purpose (dusk look).
-                        val cap = if (quick) viewfinderMeanLog(frames.firstOrNull(), holdStops) else null
-                        var developed = RawStackDeveloper.develop(merged, softHighlights = !quick, evBias = evBias, holdHighlights = holdStops > 0.0, maxMeanLog = cap)
+                        // Metered: the viewfinder's brightness (Night a little brighter, its dusk look).
+                        // Otherwise the developer's own choice, never lighter than the viewfinder (Photo, Rich).
+                        val vf = if (quick || follow) viewfinderMeanLog(frames.firstOrNull(), holdStops) else null
+                        val target = if (follow) vf?.let { if (quick) it else it + ln(2.0) * Tuning.nightMeteredLiftStops } else null
+                        val cap = if (quick && target == null) vf else null
+                        var developed = RawStackDeveloper.develop(
+                            merged, softHighlights = !quick, evBias = evBias, holdHighlights = holdStops > 0.0, maxMeanLog = cap,
+                            targetMeanLog = target, sampleZoom = if (target != null) rawCrop.toDouble() else 1.0,
+                        )
                         lap("develop")
                         rotation = RawStackDeveloper.turnOf(merged)
                         // Crop now, enlarge after the finishing: denoise, pop and sharpening must see the
@@ -2099,6 +2445,7 @@ class MainActivity : AppCompatActivity() {
                         if (stacked.width != fullW) stacked = withContext(Dispatchers.Default) { enlarge(stacked!!, fullW, fullH) }
                         stackStatus = "RAW merge of ${dngs.size} frames (${"%.1f".format(eff)} effective)" +
                             (if (rawCrop > 1.05f) ", cropped ${"%.2f".format(rawCrop)}x to the zoom" else "") +
+                            (if (target != null) ", brightness from the metering (${metering.id}${if (meterLock != null) ", AE/AF lock" else ""})" else "") +
                             (if (lensShot != null) ", ${lensShot.style.label}" else "")
                     } catch (t: Throwable) {
                         early?.cancel(); early = null
@@ -2218,7 +2565,7 @@ class MainActivity : AppCompatActivity() {
     private fun recoverFromStuckCapture(got: Int) {
         Log.w(TAG, "Camera stopped delivering frames after $got; rebinding")
         stuckStatus = "frames stopped after $got at ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())}; camera restarted"
-        bindCamera()
+        bindCamera(keepLock = true)
     }
     private var stuckStatus = "none"
 
@@ -2231,19 +2578,30 @@ class MainActivity : AppCompatActivity() {
         val dir = java.io.File(cacheDir, "flash/${shot.id}").apply { mkdirs() }
         try {
             val ambient = ArrayList<java.io.File>()
+            // The room frames keep the AE/AF lock's exposure; the photo's room light follows it when metered.
+            val follow = Tuning.followMetering && meteringDirected()
+            var ambientJpeg: ByteArray? = null
             ic.flashMode = ImageCapture.FLASH_MODE_OFF
             try {
                 for (k in 0 until Tuning.flashFusion.ambientFrames) {
                     val dng = java.io.File(dir, "a$k.dng"); val jpg = java.io.File(dir, "a$k.jpg")
                     withFrameTimeout { captureRawPair(ic, dng, jpg) } ?: break
+                    if (ambientJpeg == null && follow) ambientJpeg = jpg.readBytes()
                     jpg.delete()
                     ambient += dng
                 }
             } finally {
                 ic.flashMode = flashMode
             }
+            val roomTarget = if (follow) viewfinderMeanLog(ambientJpeg, 0.0) else null
             val fd = java.io.File(dir, "f.dng"); val fj = java.io.File(dir, "f.jpg")
-            withFrameTimeout { captureRawPair(ic, fd, fj) } ?: run { recoverFromStuckCapture(0); error("flash frame never arrived") }
+            // The flash frame runs the camera's own pre-flash metering; focus stays locked.
+            suspendLockForFlash()
+            try {
+                withFrameTimeout { captureRawPair(ic, fd, fj) } ?: run { recoverFromStuckCapture(0); error("flash frame never arrived") }
+            } finally {
+                resumeLockAfterFlash()
+            }
             val exifJpeg = fj.readBytes()
             CaptureTimings.captured(shot)
             busy = false
@@ -2259,7 +2617,10 @@ class MainActivity : AppCompatActivity() {
                 if (ambient.isNotEmpty()) {
                     try {
                         val (merged, eff) = RawMerge.merge(ambient)
-                        val room = RawStackDeveloper.develop(merged, softHighlights = true, darkMaxStops = Tuning.flashFusion.ambientDarkStops)
+                        val room = RawStackDeveloper.develop(
+                            merged, softHighlights = true, darkMaxStops = Tuning.flashFusion.ambientDarkStops,
+                            targetMeanLog = roomTarget, sampleZoom = if (roomTarget != null) rawCrop.toDouble() else 1.0,
+                        )
                         if (room.width == picture.width && room.height == picture.height) {
                             val w = picture.width; val h = picture.height
                             val target = picture
@@ -2540,7 +2901,7 @@ class MainActivity : AppCompatActivity() {
         }
         iconDegrees = deg
         val views = mutableListOf<View>(
-            findViewById(R.id.btnSettings), btnFlash, btnTimer, findViewById(R.id.btnGrid), btnWb, btnRes,
+            findViewById(R.id.btnSettings), btnFlash, btnTimer, findViewById(R.id.btnGrid), btnMeter, btnWb, btnRes,
             findViewById(R.id.btnCurve), findViewById(R.id.btnColour), btnHdr, btnRich,
             thumbnail, findViewById(R.id.btnSwitch), btnDialMode, btnEvReset,
         )
@@ -2924,6 +3285,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // The camera reopens without the metering mode's region (and without an AE/AF lock, like the Pixel).
+        previewView.post { applyBaseMetering() }
         ShotProcessing.onChange = { n -> showProcessingBadge(n) }
         showProcessingBadge(ShotProcessing.count)
         if (Updater.isDue(this)) checkForUpdate(showResult = false)
@@ -2940,6 +3303,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        releaseLock(rebase = false)
         // A self-timer left running would fire with the camera closed.
         if (timerJob?.isActive == true) { timerJob?.cancel(); countdown.visibility = View.GONE }
         pendingShutter = false
@@ -3265,7 +3629,7 @@ class MainActivity : AppCompatActivity() {
             val on = !richOn()
             // Rich is a 12 MP stack: turning it on goes back to 12 MP.
             prefs.edit().putBoolean("rich", on).apply { if (on) putInt("resLevel", 0) }.apply()
-            bindCamera()
+            bindCamera(keepLock = true)
             Toast.makeText(this, if (on) "Rich on: 4 frames merged for fuller colour and depth (12 MP)" else "Rich off", Toast.LENGTH_SHORT).show()
         }
         btnHdr.setOnClickListener {
@@ -3277,7 +3641,7 @@ class MainActivity : AppCompatActivity() {
         btnRes.setOnClickListener {
             prefs.edit().putInt("resLevel", (resLevel() + 1) % 3).apply()
             pendingResToast = true
-            bindCamera()
+            bindCamera(keepLock = true)
         }
     }
 
@@ -3373,6 +3737,7 @@ class MainActivity : AppCompatActivity() {
         val details = "Viewfinder: $lookStatus\nColour adjust: ${colourAdjust.describe()}\nTone curve: $tonemapStatus\nFilm RAW: $rawStatus" +
                     "\nNight/Rich: ${if (rawStackBound) "Tono RAW merge" else if (nightUsesExtension) "phone night mode" else "Tono JPEG merge"}; last: $stackStatus" +
                     "\nFlash: $flashStatus" +
+                    "\nMetering: ${metering.label}; AE/AF lock: ${meterLock?.describe(evShown) ?: "off"}" +
                     "\nStuck frames: $stuckStatus" +
                     "\nProcessing: ${GpuFilters.status}" +
                     "\nHigh-res (last): ${SuperRes.lastReport}" +

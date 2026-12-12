@@ -36,6 +36,13 @@ object Tuning {
     @Volatile var darkEv = 6.0
     /** Photo, Rich, 25/50 MP and lens styles: the RAW develop is never lighter than the viewfinder (the phone's own frame). */
     @Volatile var matchViewfinder = true
+    /**
+     * When the photographer meters (Spot, Centre-weighted, a tap or the AE/AF lock), the RAW
+     * develop matches the viewfinder's brightness exactly instead of choosing its own. Night adds
+     * [nightMeteredLiftStops] on top, for its usual dusk look.
+     */
+    @Volatile var followMetering = true
+    @Volatile var nightMeteredLiftStops = 0.5
     @Volatile var darkSlope = 0.6
     @Volatile var darkMaxStops = 4.5f
 

@@ -53,6 +53,11 @@ class RawDeveloper(
      * slider already, since the phone's exposure does.
      */
     private val maxMeanLog: Double? = null,
+    /**
+     * Measure the brightness over the centre 1/[sampleZoom] of the output only: the part the
+     * viewfinder showed when the RAW frame covers more than the zoomed view (RAW ignores the zoom).
+     */
+    private val sampleZoom: Double = 1.0,
 ) {
     private val w = raw.width
     private val h = raw.height
@@ -503,11 +508,15 @@ class RawDeveloper(
         // Sample scene luminance on a coarse grid.
         val samples = ArrayList<Double>()
         val cam = FloatArray(3); val rgb = FloatArray(3)
-        val step = maxOf(4, minOf(outWidth, outHeight) / 96) and 0x7FFFFFFE
-        var y = oy + (outHeight % step) / 2
-        while (y < oy + outHeight) {
-            var x = ox + (outWidth % step) / 2
-            while (x < ox + outWidth) {
+        val sw = (outWidth / sampleZoom.coerceAtLeast(1.0)).roundToInt().coerceIn(2, outWidth)
+        val sh = (outHeight / sampleZoom.coerceAtLeast(1.0)).roundToInt().coerceIn(2, outHeight)
+        val sx0 = ox + (outWidth - sw) / 2
+        val sy0 = oy + (outHeight - sh) / 2
+        val step = maxOf(4, minOf(sw, sh) / 96) and 0x7FFFFFFE
+        var y = sy0 + (sh % step) / 2
+        while (y < sy0 + sh) {
+            var x = sx0 + (sw % step) / 2
+            while (x < sx0 + sw) {
                 demosaic(x, y, cam); toSrgb(cam, rgb)
                 samples += (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]).coerceAtLeast(0.0)
                 x += step

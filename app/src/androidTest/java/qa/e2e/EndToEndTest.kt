@@ -246,6 +246,50 @@ class EndToEndTest {
         return s to s.uri!!
     }
 
+    /** Touch and hold the viewfinder at ([fx], [fy]) of its size. */
+    private fun longPress(fx: Float = 0.5f, fy: Float = 0.45f) {
+        var t = 0L
+        fun send(action: Int, at: Long) = onUi { a ->
+            val p = a.findViewById<View>(R.id.preview)
+            val e = android.view.MotionEvent.obtain(t, at, action, p.width * fx, p.height * fy, 0)
+            p.dispatchTouchEvent(e); e.recycle()
+        }
+        t = SystemClock.uptimeMillis()
+        send(android.view.MotionEvent.ACTION_DOWN, t)
+        Thread.sleep(1000)
+        send(android.view.MotionEvent.ACTION_UP, t + 1000)
+    }
+
+    /** Waits for the AE/AF lock to take hold (focus and exposure settle first). */
+    private fun waitForLock(timeoutMs: Long = 8000): Boolean {
+        val until = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < until) {
+            var locked = false
+            onUi { a -> locked = a.meterLockForTests() != null }
+            if (locked) return true
+            Thread.sleep(150)
+        }
+        return false
+    }
+
+    private fun lockState(): Pair<app.tono.camera.ExposureLock?, Boolean> {
+        var lock: app.tono.camera.ExposureLock? = null
+        var badge = false
+        onUi { a ->
+            lock = a.meterLockForTests()
+            val b = a.findViewById<TextView>(R.id.lockBadge)
+            badge = b.isShown && b.text.toString() == a.getString(R.string.locked)
+        }
+        return lock to badge
+    }
+
+    private fun meanLuma(uri: Uri): Double {
+        val bmp = ctx.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 8 }) }!!
+        val px = IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
+        bmp.recycle()
+        return px.sumOf { c -> 0.299 * ((c shr 16) and 255) + 0.587 * ((c shr 8) and 255) + 0.114 * (c and 255) } / px.size
+    }
+
     private fun mode(index: Int) {
         onUi { a -> (a.findViewById<ViewGroup>(R.id.modeCarousel)).getChildAt(index).performClick() }
         waitForPreview("mode $index")
@@ -644,6 +688,24 @@ class EndToEndTest {
         click(R.id.btnDialMode); Thread.sleep(400); audit("dial-brightness-by-hand")
         click(R.id.btnDialMode); Thread.sleep(400)
 
+        // Long press: AE/AF lock chip and the gold ring; a tap ends it.
+        longPress()
+        assertTrue("AE/AF lock after a long press", waitForLock())
+        audit("ae-af-lock")
+        tapPreview(); Thread.sleep(600)
+        var lockedAfterTap = true
+        onUi { a -> lockedAfterTap = a.meterLockForTests() != null }
+        assertFalse("a tap ends the AE/AF lock", lockedAfterTap)
+        Thread.sleep(4500)
+
+        // Metering: Matrix -> Centre-weighted -> Spot -> Matrix, each with its short note.
+        click(R.id.btnMore)
+        for (name in listOf("centre", "spot")) {
+            click(R.id.btnMeter); Thread.sleep(400); audit("metering-$name")
+        }
+        click(R.id.btnMeter); Thread.sleep(2000)
+        click(R.id.btnMore)
+
         // Drop-downs.
         click(R.id.btnMore); audit("quick-panel")
         click(R.id.btnWb); audit("wb-picker")
@@ -670,6 +732,101 @@ class EndToEndTest {
         close()
         record("ui-tour", if (problems.isEmpty()) "ok" else "FAIL", if (problems.isEmpty()) "every screen clean" else problems.joinToString("; "))
         assertTrue("UI problems: " + problems.joinToString("; "), problems.isEmpty())
+    }
+
+    /**
+     * Darath, 2026-12-12: touch and hold locks focus and exposure (AE/AF lock), and Matrix,
+     * Centre-weighted and Spot metering. The lock must hold through the shot on every path (12 MP,
+     * Rich, 25/50 MP, Night, both lens styles, film RAW and JPEG, zoom, flash), the photo must
+     * follow the dial on top of the lock, and a tap, a mode change or a new metering mode ends it.
+     */
+    @Test fun a23_aeAfLockEveryPath() {
+        val problems = ArrayList<String>()
+        fun lockedShot(name: String, timeoutMs: Long = 400_000, after: () -> Unit = {}): Uri? {
+            longPress()
+            if (!waitForLock()) { problems += "$name: no lock after a long press"; record("lock-$name", "FAIL", "no lock"); return null }
+            after()
+            val before = lockState().first!!
+            val (_, uri) = scenarioShot("lock-$name", timeoutMs = timeoutMs)
+            Thread.sleep(800)
+            val (lock, badge) = lockState()
+            val held = lock != null && lock.exposureNs == before.exposureNs && lock.iso == before.iso && lock.focusDioptres == before.focusDioptres
+            record("lock-$name-held", if (held && badge) "ok" else "FAIL",
+                "before ${before.describe(0.0)}; after ${lock?.describe(0.0) ?: "no lock"}; chip ${if (badge) "shown" else "missing"}")
+            if (!held) problems += "$name: the lock did not hold through the shot"
+            if (!badge) problems += "$name: no AE/AF LOCK chip after the shot"
+            return uri
+        }
+
+        // 12 MP, with the dial at 0 and at +1 on top of the same lock: the photo must follow.
+        launch { it.putInt("resLevel", 0).putString("metering", "matrix") }
+        val base = lockedShot("photo-12mp")
+        onUi { a -> a.setEvForTests(1.0) }
+        Thread.sleep(1200)
+        val (_, plusUri) = scenarioShot("lock-photo-12mp-plus1")
+        if (base != null) {
+            val a = meanLuma(base); val b = meanLuma(plusUri)
+            record("lock-dial", if (b > a * 1.12) "ok" else "FAIL", "mean %.0f at 0, %.0f at +1 on the lock".format(a, b))
+            if (b <= a * 1.12) problems += "dial +1 on the lock did not brighten the photo (%.0f -> %.0f)".format(a, b)
+        }
+        // A resolution change rebinds the camera but keeps the lock.
+        click(R.id.btnMore); click(R.id.btnRes); click(R.id.btnMore)
+        waitForPreview("25 MP rebind")
+        val (kept, _) = lockState()
+        record("lock-kept-on-rebind", if (kept != null) "ok" else "FAIL", "after switching to 25 MP: ${kept?.describe(0.0) ?: "no lock"}")
+        if (kept == null) problems += "switching resolution dropped the lock"
+        // A mode change ends it.
+        mode(2)
+        val (afterMode, _) = lockState()
+        if (afterMode != null) problems += "a mode change kept the lock"
+        close()
+
+        launch { it.putInt("resLevel", 0).putBoolean("rich", true) }; lockedShot("rich"); close()
+        launch { it.putInt("resLevel", 1) }; lockedShot("25mp"); close()
+        launch { it.putInt("resLevel", 2) }; lockedShot("50mp"); close()
+        launch { it.putInt("resLevel", 0) }; mode(0); lockedShot("night"); close()
+        for (lens in listOf("lumen28", "nocturne50")) {
+            launch { it.putInt("resLevel", 0).putString("lens", lens).putString("aperture_$lens", "2.0") }
+            lockedShot("lens-$lens"); close()
+        }
+        launch { it.putInt("resLevel", 0).putString("look", "film") }; lockedShot("film-raw"); close()
+        ctx.getSharedPreferences("tono_recipes", Context.MODE_PRIVATE).edit().putBoolean("raw", false).commit()
+        launch { it.putInt("resLevel", 0).putString("look", "film") }; lockedShot("film-jpeg"); close()
+        ctx.getSharedPreferences("tono_recipes", Context.MODE_PRIVATE).edit().putBoolean("raw", true).commit()
+        // Zoom: the 2x chip on the main camera, then lock.
+        launch { it.putInt("resLevel", 0) }
+        var chips = 0
+        onUi { a -> chips = a.findViewById<ViewGroup>(R.id.zoomChips).childCount }
+        if (chips > 1) {
+            onUi { a -> a.findViewById<ViewGroup>(R.id.zoomChips).getChildAt(chips - 1)?.performClick() }
+            Thread.sleep(1500)
+        }
+        lockedShot("zoom"); close()
+        // Flash: the flash frame meters with the pre-flash, the room frames keep the lock.
+        MainActivity.fakeFlashUnitForTests = true
+        launch { it.putInt("resLevel", 0).putInt("flash", 1) }; lockedShot("flash"); close()
+        MainActivity.fakeFlashUnitForTests = false
+
+        // Metering modes without a lock: each saves a photo, and the button cycles and is kept.
+        for (m in listOf("centre", "spot")) {
+            launch { it.putInt("resLevel", 0).putString("metering", m) }
+            var now = ""
+            onUi { a -> now = a.meteringForTests().id }
+            if (now != m) problems += "metering $m not restored from settings (got $now)"
+            scenarioShot("metering-$m")
+            close()
+        }
+        launch { it.putInt("resLevel", 0).putString("metering", "matrix") }
+        longPress(); waitForLock()
+        click(R.id.btnMore); click(R.id.btnMeter); click(R.id.btnMore)
+        val (afterMeter, _) = lockState()
+        if (afterMeter != null) problems += "a new metering mode kept the lock"
+        if (prefs.getString("metering", null) != "centre") problems += "the metering button did not save Centre-weighted"
+        prefs.edit().putString("metering", "matrix").commit()
+        close()
+
+        record("ae-af-lock", if (problems.isEmpty()) "ok" else "FAIL", if (problems.isEmpty()) "lock held on every path" else problems.joinToString("; "))
+        assertTrue("AE/AF lock problems: " + problems.joinToString("; "), problems.isEmpty())
     }
 
     // ------------------------------------------------------------------ layout audit

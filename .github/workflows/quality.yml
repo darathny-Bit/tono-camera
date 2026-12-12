@@ -41,6 +41,8 @@ jobs:
         run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.pattern.*'
       - name: Photo brightness matches the viewfinder
         run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.brightness.*'
+      - name: AE/AF lock and metering
+        run: ./gradlew --no-daemon :app:testReleaseUnitTest --tests 'qa.meter.*'
       - name: Show report
         if: always()
         run: |
