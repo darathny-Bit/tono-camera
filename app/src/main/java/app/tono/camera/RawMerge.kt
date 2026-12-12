@@ -311,14 +311,14 @@ object RawStackDeveloper {
     /** The developer [develop] uses, with the same settings: the JVM pattern tests render through it. */
     fun developer(
         raw: RawImage, softHighlights: Boolean, chroma: Boolean = true, darkMaxStops: Float = Tuning.darkMaxStops,
-        evBias: Double = 0.0, holdHighlights: Boolean = false, chromaRadius: Int = 2,
+        evBias: Double = 0.0, holdHighlights: Boolean = false, chromaRadius: Int = 2, maxMeanLog: Double? = null,
     ): RawDeveloper {
         val recipe = FilmRecipe(
             id = "tono-stack", name = "Tono",
             dynamicRange = if (softHighlights) FilmRecipe.DynamicRange.DR400 else FilmRecipe.DynamicRange.DR200,
         )
         // Without colour clean-up (50 MP), Malvar gives fewer false colours than the edge-directed demosaic.
-        return RawDeveloper(raw, recipe, 1.0, null, chroma, directional = chroma && Tuning.directionalDemosaic, blackPoint = true, darkMaxStops = darkMaxStops, evBias = evBias, holdHighlights = holdHighlights, chromaRadius = chromaRadius)
+        return RawDeveloper(raw, recipe, 1.0, null, chroma, directional = chroma && Tuning.directionalDemosaic, blackPoint = true, darkMaxStops = darkMaxStops, evBias = evBias, holdHighlights = holdHighlights, chromaRadius = chromaRadius, maxMeanLog = maxMeanLog)
     }
 
     /**
@@ -329,9 +329,9 @@ object RawStackDeveloper {
      */
     suspend fun develop(
         raw: RawImage, softHighlights: Boolean, chroma: Boolean = true, darkMaxStops: Float = Tuning.darkMaxStops,
-        evBias: Double = 0.0, holdHighlights: Boolean = false, chromaRadius: Int = 2,
+        evBias: Double = 0.0, holdHighlights: Boolean = false, chromaRadius: Int = 2, maxMeanLog: Double? = null,
     ): android.graphics.Bitmap = withContext(Dispatchers.Default) {
-        val dev = developer(raw, softHighlights, chroma, darkMaxStops, evBias, holdHighlights, chromaRadius)
+        val dev = developer(raw, softHighlights, chroma, darkMaxStops, evBias, holdHighlights, chromaRadius, maxMeanLog)
         dev.prepare()
         val bmp = android.graphics.Bitmap.createBitmap(dev.outWidth, dev.outHeight, android.graphics.Bitmap.Config.ARGB_8888)
         coroutineScope {
@@ -348,7 +348,7 @@ object RawStackDeveloper {
                 }
             }.awaitAll()
         }
-        Log.i("TonoRawMerge", "developed ${dev.outWidth}x${dev.outHeight} at ${dev.neutralKelvin.toInt()} K, exposure ${"%.2f".format(dev.exposure)}, black ${"%.4f".format(dev.black)}, highlight range ${"%.2f".format(dev.highlightRange)}, scene EV ${dev.sceneEv?.let { "%.1f".format(it) } ?: "?"}, hot pixels ${dev.hotPixels}")
+        Log.i("TonoRawMerge", "developed ${dev.outWidth}x${dev.outHeight} at ${dev.neutralKelvin.toInt()} K, exposure ${"%.2f".format(dev.exposure)}, black ${"%.4f".format(dev.black)}, highlight range ${"%.2f".format(dev.highlightRange)}, viewfinder cap ${dev.viewfinderCapped}, scene EV ${dev.sceneEv?.let { "%.1f".format(it) } ?: "?"}, hot pixels ${dev.hotPixels}")
         bmp
     }
 

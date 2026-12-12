@@ -1134,6 +1134,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** The brightness slider's setting in stops (0 when untouched or not offered). */
+    /**
+     * The viewfinder's brightness for a RAW photo, from the phone's own JPEG of a frame (it has the
+     * same exposure and tone as the preview, the brightness slider included). [heldStops]: the frames
+     * were shot that much darker to keep the highlights. Null when off or unreadable.
+     */
+    private fun viewfinderMeanLog(jpeg: ByteArray?, heldStops: Double): Double? {
+        if (!Tuning.matchViewfinder || jpeg == null) return null
+        return try {
+            val small = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = 8 }) ?: return null
+            val px = IntArray(small.width * small.height)
+            small.getPixels(px, 0, small.width, 0, 0, small.width, small.height)
+            val w = small.width; val h = small.height
+            small.recycle()
+            RawDeveloper.viewfinderMeanLog(px, w, h, heldStops)
+        } catch (t: Throwable) { Log.w(TAG, "viewfinder brightness", t); null }
+    }
+
     private fun userEv(): Double {
         val st = camera?.cameraInfo?.exposureState ?: return 0.0
         if (!st.isExposureCompensationSupported) return 0.0
@@ -1729,6 +1746,7 @@ class MainActivity : AppCompatActivity() {
                         val dev = RawStackDeveloper.develop(
                             mosaic, softHighlights = false, chroma = chroma, evBias = evBias,
                             holdHighlights = holdStops > 0.0, chromaRadius = if (big) 4 else 2,
+                            maxMeanLog = viewfinderMeanLog(frames.firstOrNull(), holdStops),
                         )
                         if (holdStops > 0.0) SuperRes.lastReport += "; highlights held ${"%.1f".format(holdStops)} stops"
                         if (big && !chroma) SuperRes.lastReport += "; no colour clean-up (memory)"
@@ -1936,7 +1954,9 @@ class MainActivity : AppCompatActivity() {
                         val (merged, eff) = RawMerge.merge(dngs) { p -> progress(0.55f * p) }
                         lap("merge")
                         dngs.forEach { it.delete() }
-                        var developed = RawStackDeveloper.develop(merged, softHighlights = !quick, evBias = evBias, holdHighlights = holdStops > 0.0)
+                        // Photo and Rich: never lighter than the viewfinder. Night stays brighter on purpose (dusk look).
+                        val cap = if (quick) viewfinderMeanLog(frames.firstOrNull(), holdStops) else null
+                        var developed = RawStackDeveloper.develop(merged, softHighlights = !quick, evBias = evBias, holdHighlights = holdStops > 0.0, maxMeanLog = cap)
                         lap("develop")
                         rotation = RawStackDeveloper.turnOf(merged)
                         // Crop now, enlarge after the finishing: denoise, pop and sharpening must see the
