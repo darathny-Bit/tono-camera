@@ -2,7 +2,7 @@ name: End-to-end on an emulator
 
 on:
   push:
-    branches: [claude/project-thread-99d2yr, claude/project-thread-r174iu]
+    branches: [claude/project-thread-99d2yr, claude/project-thread-r174iu, claude/project-thread-ytfnmn]
   workflow_dispatch:
     inputs:
       tests:
@@ -32,6 +32,7 @@ jobs:
           - { name: film-flash, tests: "qa.e2e.EndToEndTest#a09_filmRecipe,qa.e2e.EndToEndTest#a10_whiteBalance,qa.e2e.EndToEndTest#a11_zoom,qa.e2e.EndToEndTest#a12_flash" }
           - { name: ui, tests: "qa.e2e.EndToEndTest#a22_uiTour,qa.e2e.EndToEndTest#a20_layoutAudit,qa.e2e.EndToEndTest#a08_lensBarAndRing" }
           - { name: grid, tests: "qa.e2e.EndToEndTest#a21_gridEveryLensAndResolution" }
+          - { name: lock, tests: "qa.e2e.EndToEndTest#a23_aeAfLockEveryPath" }
           - { name: controls, tests: "qa.e2e.EndToEndTest#a13_timer,qa.e2e.EndToEndTest#a14_frontCamera,qa.e2e.EndToEndTest#a15_video,qa.e2e.EndToEndTest#a16_rapidFire,qa.e2e.EndToEndTest#a17_backgroundSaving,qa.e2e.EndToEndTest#a18_modeSwitchStress,qa.e2e.EndToEndTest#a19_updater" }
     steps:
       - uses: actions/checkout@v4

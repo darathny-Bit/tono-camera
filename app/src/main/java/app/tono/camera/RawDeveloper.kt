@@ -53,6 +53,17 @@ class RawDeveloper(
      * slider already, since the phone's exposure does.
      */
     private val maxMeanLog: Double? = null,
+    /**
+     * Measure the brightness over the centre 1/[sampleZoom] of the output only: the part the
+     * viewfinder showed when the RAW frame covers more than the zoomed view (RAW ignores the zoom).
+     */
+    private val sampleZoom: Double = 1.0,
+    /**
+     * With [targetMeanLog] (or [maxMeanLog]): hit it as the finished picture measures it (black point, shoulder,
+     * the middle 80% that [meanLogLuminance] reads), not just the scene before them. Used when
+     * the photo must match the viewfinder exactly (metered shots, Darath 2026-12-12).
+     */
+    private val exactTarget: Boolean = false,
 ) {
     private val w = raw.width
     private val h = raw.height
@@ -502,14 +513,22 @@ class RawDeveloper(
         val base = 2.0.pow(raw.baselineExposure)
         // Sample scene luminance on a coarse grid.
         val samples = ArrayList<Double>()
+        /** The samples inside the middle 80%, where [meanLogLuminance] measures the finished picture. */
+        val inner = ArrayList<Double>()
         val cam = FloatArray(3); val rgb = FloatArray(3)
-        val step = maxOf(4, minOf(outWidth, outHeight) / 96) and 0x7FFFFFFE
-        var y = oy + (outHeight % step) / 2
-        while (y < oy + outHeight) {
-            var x = ox + (outWidth % step) / 2
-            while (x < ox + outWidth) {
+        val sw = (outWidth / sampleZoom.coerceAtLeast(1.0)).roundToInt().coerceIn(2, outWidth)
+        val sh = (outHeight / sampleZoom.coerceAtLeast(1.0)).roundToInt().coerceIn(2, outHeight)
+        val sx0 = ox + (outWidth - sw) / 2
+        val sy0 = oy + (outHeight - sh) / 2
+        val step = maxOf(4, minOf(sw, sh) / 96) and 0x7FFFFFFE
+        var y = sy0 + (sh % step) / 2
+        while (y < sy0 + sh) {
+            var x = sx0 + (sw % step) / 2
+            while (x < sx0 + sw) {
                 demosaic(x, y, cam); toSrgb(cam, rgb)
-                samples += (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]).coerceAtLeast(0.0)
+                val lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]).coerceAtLeast(0.0)
+                samples += lum
+                if (x - sx0 >= sw / 10 && x - sx0 < sw - sw / 10 && y - sy0 >= sh / 10 && y - sy0 < sh - sh / 10) inner += lum
                 x += step
             }
             y += step
@@ -528,13 +547,33 @@ class RawDeveloper(
         }
         val target = maxMeanLog?.let { minOf(own, it) } ?: own
         viewfinderCapped = maxMeanLog != null && maxMeanLog < own
-        fun meanLog(e: Double) = samples.sumOf { ln(shoulder(it * e).coerceAtLeast(0.0) + 1e-3) } / samples.size
-        var lo = ln(base) - 4; var hi = ln(base) + 6
-        repeat(40) {
-            val mid = (lo + hi) / 2
-            if (meanLog(exp(mid)) < target) lo = mid else hi = mid
+        val exact = exactTarget && (targetMeanLog != null || maxMeanLog != null) && inner.isNotEmpty()
+        // The flare black scales with the exposure up to its cap: its quantile once, then per exposure.
+        val blackQ = if (exact && blackPoint) samples.sorted().let { it[(it.size * Tuning.blackQuantile).toInt().coerceIn(0, it.size - 1)] } else 0.0
+        fun blackAt(e: Double) = if (exact && blackPoint) (blackQ * e * Tuning.blackShare).coerceAtMost(Tuning.blackMax.toDouble()) else 0.0
+        /** The developer's own measure: the scene through the shoulder, over every sample. */
+        fun sceneMeanLog(e: Double) = samples.sumOf { ln(shoulder(it * e).coerceAtLeast(0.0) + 1e-3) } / samples.size
+        /** The finished picture's measure ([meanLogLuminance]): black point, shoulder, the middle 80%. */
+        fun pictureMeanLog(e: Double): Double {
+            val bk = blackAt(e); val bs = 1.0 / (1.0 - bk)
+            return inner.sumOf { ln(shoulder(((it * e - bk) * bs).coerceAtLeast(0.0)) + 1e-3) } / inner.size
         }
-        var e = exp((lo + hi) / 2)
+        fun solve(goal: Double, measure: (Double) -> Double): Double {
+            var lo = ln(base) - 4; var hi = ln(base) + 6
+            repeat(40) {
+                val mid = (lo + hi) / 2
+                if (measure(exp(mid)) < goal) lo = mid else hi = mid
+            }
+            return exp((lo + hi) / 2)
+        }
+        // Exact: a target (or cap) from the viewfinder is met as the picture measures it; the
+        // developer's own choice keeps its own measure, and the darker of the two wins.
+        fun exposureFor(): Double = when {
+            !exact -> solve(target, ::sceneMeanLog)
+            targetMeanLog != null -> solve(minOf(targetMeanLog, maxMeanLog ?: Double.MAX_VALUE), ::pictureMeanLog)
+            else -> minOf(solve(own, ::sceneMeanLog), solve(maxMeanLog!!, ::pictureMeanLog))
+        }
+        var e = exposureFor()
         if (holdHighlights && samples.isNotEmpty()) {
             // The scene's own highlight range: its brightest tones (the window) become white, and
             // everything between the knee and there keeps its gradation. Twice, because the
@@ -544,12 +583,7 @@ class RawDeveloper(
                 val sorted = samples.map { it * e }.sorted()
                 val top = sorted[(sorted.size * hp.rangeQuantile).toInt().coerceIn(0, sorted.size - 1)]
                 highlightRange = if (top <= 1.0) 0.0 else top.coerceIn(hp.minRange, hp.maxRange)
-                lo = ln(base) - 4; hi = ln(base) + 6
-                repeat(40) {
-                    val mid = (lo + hi) / 2
-                    if (meanLog(exp(mid)) < target) lo = mid else hi = mid
-                }
-                e = exp((lo + hi) / 2)
+                e = exposureFor()
             }
         }
         if (blackPoint && samples.isNotEmpty()) black = flareBlack(samples.map { it * e })
