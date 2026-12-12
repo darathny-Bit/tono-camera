@@ -1,0 +1,50 @@
+12-12 20:08:19.283 D/AndroidRuntime( 4134): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-12 20:08:19.287 I/AndroidRuntime( 4134): Using default boot image
+12-12 20:08:19.287 I/AndroidRuntime( 4134): Leaving lock profiling enabled
+12-12 20:08:19.305 I/Choreographer( 3680): Skipped 54 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:19.617 D/AndroidRuntime( 4134): Calling main entry com.android.commands.am.Am
+12-12 20:08:24.263 I/Choreographer( 4196): Skipped 67 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:25.110 I/Choreographer( 4196): Skipped 43 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:30.504 I/Choreographer(  837): Skipped 51 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:31.689 I/Choreographer(  837): Skipped 70 frames!  The application may be doing too much work on its main thread.
+12-12 20:08:35.006 I/TonoTiming( 4196): shutter id=1 t=64680
+12-12 20:08:42.552 I/TonoTiming( 4196): captured id=1 t=72226 dt=7546
+12-12 20:10:06.985 I/Choreographer(  837): Skipped 68 frames!  The application may be doing too much work on its main thread.
+12-12 20:10:09.004 I/Choreographer(  837): Skipped 62 frames!  The application may be doing too much work on its main thread.
+12-12 20:10:11.877 I/TonoRawMerge( 4196): developed 3712x2784 at 5006 K, exposure 0.28, black 0.0010, highlight range 0.00, viewfinder cap false, scene EV 13.0, hot pixels 0
+12-12 20:10:37.840 I/Choreographer( 3680): Skipped 35 frames!  The application may be doing too much work on its main thread.
+12-12 20:10:38.633 I/Choreographer( 3680): Skipped 47 frames!  The application may be doing too much work on its main thread.
+12-12 20:15:41.790 I/TonoTiming( 4196): lens Lumen 28 f/1.4: focus on centre subject, assumed distance, depth 241053 ms, total 250705 ms
+12-12 20:15:46.127 I/TonoTiming( 4196): saved id=1 t=495800 dt=431120 uri=content://media/external/images/media/1000000019
+12-12 20:15:51.501 I/TonoE2E ( 4196): grid-lumen28-f1.4-25mp: grid 2px 0.04, 4px 0.22, 8px 0.47 levels (smooth 96%)
+12-12 20:15:51.501 I/TonoE2E ( 4196): | grid-lumen28-f1.4-25mp | ok | free after 7546 ms, saved after 431120 ms; 2386x3182 (7.6 MP), mean 86, sd 49, RGB 88/89/63; grid 2px 0.04, 4px 0.22, 8px 0.47 levels (smooth 96%) |
+12-12 20:15:59.021 I/TonoTiming( 4196): shutter id=2 t=508695
+12-12 20:16:04.819 I/TonoTiming( 4196): captured id=2 t=514493 dt=5798
+12-12 20:16:46.302 I/TonoRawMerge( 4196): developed 3712x2784 at 5006 K, exposure 0.27, black 0.0010, highlight range 0.00, viewfinder cap false, scene EV 13.0, hot pixels 0
+12-12 20:20:52.292 I/TonoTiming( 4196): lens Nocturne 50 f/1.2: focus on centre subject, assumed distance, depth 215404 ms, total 222387 ms
+12-12 20:20:54.110 I/TonoTiming( 4196): saved id=2 t=803784 dt=295089 uri=content://media/external/images/media/1000000020
+12-12 20:20:57.262 I/TonoE2E ( 4196): grid-nocturne50-f1.2-25mp: grid 2px 0.04, 4px 0.16, 8px 0.36 levels (smooth 97%)
+12-12 20:20:57.262 I/TonoE2E ( 4196): | grid-nocturne50-f1.2-25mp | ok | free after 5798 ms, saved after 295089 ms; 1336x1782 (2.4 MP), mean 65, sd 40, RGB 68/69/34; grid 2px 0.04, 4px 0.16, 8px 0.36 levels (smooth 97%) |
+12-12 20:21:03.238 I/TonoTiming( 4196): shutter id=3 t=812912
+12-12 20:21:07.833 I/TonoTiming( 4196): captured id=3 t=817507 dt=4595
+12-12 20:21:36.522 I/TonoRawMerge( 4196): developed 2624x1968 at 5006 K, exposure 0.27, black 0.0010, highlight range 0.00, viewfinder cap false, scene EV 13.0, hot pixels 0
+12-12 20:25:24.794 I/TonoTiming( 4196): lens Depth f/2: focus on centre subject, assumed distance, depth 200196 ms, total 206233 ms
+12-12 20:25:27.726 I/TonoTiming( 4196): saved id=3 t=1077400 dt=264488 uri=content://media/external/images/media/1000000021
+12-12 20:25:32.144 I/TonoE2E ( 4196): grid-plain-f2.0-25mp: grid 2px 0.02, 4px 0.09, 8px 0.26 levels (smooth 95%)
+12-12 20:25:32.147 I/TonoE2E ( 4196): | grid-plain-f2.0-25mp | ok | free after 4595 ms, saved after 264488 ms; 1968x2624 (5.2 MP), mean 106, sd 54, RGB 108/109/83; grid 2px 0.02, 4px 0.09, 8px 0.26 levels (smooth 95%) |
+12-12 20:25:34.790 I/Choreographer( 3680): Skipped 96 frames!  The application may be doing too much work on its main thread.
+12-12 20:25:39.671 I/TonoTiming( 4196): shutter id=4 t=1089345
+12-12 20:25:47.041 I/TonoTiming( 4196): captured id=4 t=1096714 dt=7369
+12-12 20:26:41.217 I/TonoRawMerge( 4196): developed 3712x2784 at 5006 K, exposure 0.27, black 0.0010, highlight range 0.00, viewfinder cap false, scene EV 13.0, hot pixels 0
+12-12 20:31:07.464 I/TonoTiming( 4196): lens Lumen 28 f/1.4: focus on centre subject, assumed distance, depth 219281 ms, total 227058 ms
+12-12 20:31:11.744 I/TonoTiming( 4196): saved id=4 t=1421417 dt=332072 uri=content://media/external/images/media/1000000022
+12-12 20:31:17.824 I/TonoE2E ( 4196): grid-lumen28-f1.4-50mp: grid 2px 0.03, 4px 0.37, 8px 0.63 levels (smooth 96%)
+12-12 20:31:17.824 I/TonoE2E ( 4196): | grid-lumen28-f1.4-50mp | ok | free after 7369 ms, saved after 332072 ms; 2386x3182 (7.6 MP), mean 87, sd 48, RGB 89/90/64; grid 2px 0.03, 4px 0.37, 8px 0.63 levels (smooth 96%) |
+12-12 20:31:23.952 I/TonoTiming( 4196): shutter id=5 t=1433626
+12-12 20:31:30.560 I/TonoTiming( 4196): captured id=5 t=1440233 dt=6607
+12-12 20:32:14.716 I/TonoRawMerge( 4196): developed 3712x2784 at 5006 K, exposure 0.27, black 0.0010, highlight range 0.00, viewfinder cap false, scene EV 13.0, hot pixels 0
+12-12 20:36:18.496 I/TonoTiming( 4196): lens Depth f/2: focus on centre subject, assumed distance, depth 194826 ms, total 202398 ms
+12-12 20:36:23.228 I/TonoTiming( 4196): saved id=5 t=1732901 dt=299275 uri=content://media/external/images/media/1000000023
+12-12 20:36:28.544 I/TonoE2E ( 4196): grid-plain-f2.0-50mp: grid 2px 0.02, 4px 0.22, 8px 0.44 levels (smooth 96%)
+12-12 20:36:28.544 I/TonoE2E ( 4196): | grid-plain-f2.0-50mp | ok | free after 6607 ms, saved after 299275 ms; 2784x3712 (10.3 MP), mean 106, sd 54, RGB 108/110/83; grid 2px 0.02, 4px 0.22, 8px 0.44 levels (smooth 96%) |
+12-12 20:36:29.833 I/AndroidRuntime( 4134): VM exiting with result code 0.
