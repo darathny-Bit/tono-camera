@@ -373,6 +373,18 @@
         app:layout_constraintEnd_toEndOf="@id/preview"
         app:layout_constraintStart_toStartOf="@id/preview" />
 
+    <!-- Video only: the tall frame runs under the controls; a soft shade keeps them readable. -->
+    <View
+        android:id="@+id/bottomScrim"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="@drawable/bg_scrim"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="@id/dialRow" />
+
     <!-- Control dial, between the viewfinder and the mode carousel: aperture or brightness.
          The button on the left switches what the dial sets (brightness only where there is no aperture). -->
     <LinearLayout

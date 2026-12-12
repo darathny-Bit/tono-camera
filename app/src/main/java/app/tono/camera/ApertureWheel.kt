@@ -55,6 +55,8 @@ class ApertureWheel @JvmOverloads constructor(
         textSize = 13f * density
         color = 0xFFFFFFFF.toInt()
         letterSpacing = 0.02f
+        // Readable over the tall video frame, which runs under the dial.
+        setShadowLayer(4f * resources.displayMetrics.density, 0f, 0.5f * resources.displayMetrics.density, 0x99000000.toInt())
     }
     private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFFFFFF.toInt()

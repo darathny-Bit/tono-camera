@@ -630,7 +630,8 @@ class MainActivity : AppCompatActivity() {
         modeCarousel.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
         styleCarousel(animate = true)
         shutter.style = if (m == Mode.VIDEO) ShutterButton.Style.VIDEO else ShutterButton.Style.PHOTO
-        btnFlash.visibility = if (m == Mode.PHOTO) View.VISIBLE else View.INVISIBLE
+        btnFlash.visibility = if (m == Mode.PHOTO) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.bottomScrim).visibility = if (m == Mode.VIDEO) View.VISIBLE else View.GONE
         val lp = previewView.layoutParams as ConstraintLayout.LayoutParams
         lp.dimensionRatio = if (m == Mode.VIDEO) "9:16" else "3:4"
         previewView.layoutParams = lp
@@ -824,7 +825,7 @@ class MainActivity : AppCompatActivity() {
         resetExposure()
         btnFlash.visibility =
             if (mode == Mode.PHOTO && hasFlash()) View.VISIBLE
-            else View.INVISIBLE
+            else View.GONE
         lockBadge.visibility = View.GONE
     }
 
