@@ -1,0 +1,35 @@
+12-12 21:10:49.298 D/AndroidRuntime( 4127): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-12 21:10:49.306 I/AndroidRuntime( 4127): Using default boot image
+12-12 21:10:49.306 I/AndroidRuntime( 4127): Leaving lock profiling enabled
+12-12 21:10:49.453 D/AndroidRuntime( 4127): Calling main entry com.android.commands.am.Am
+12-12 21:10:53.064 I/Choreographer( 4170): Skipped 56 frames!  The application may be doing too much work on its main thread.
+12-12 21:10:56.956 I/Choreographer(  838): Skipped 73 frames!  The application may be doing too much work on its main thread.
+12-12 21:11:00.068 I/TonoTiming( 4170): shutter id=1 t=59804
+12-12 21:11:03.623 I/TonoTiming( 4170): captured id=1 t=63359 dt=3555
+12-12 21:11:03.696 I/TonoTiming( 4170): stage id=1 queue=0ms
+12-12 21:11:04.648 I/TonoRawMerge( 4170): frames=3 ref=0 size=1856x1392 white=4000.0 black=[64.0, 64.0, 64.0, 64.0]
+12-12 21:11:21.178 I/TonoRawMerge( 4170): effective frames 2.9, scale 15.243902
+12-12 21:11:21.189 I/TonoTiming( 4170): stage id=1 merge=17493ms
+12-12 21:11:35.980 I/TonoRawMerge( 4170): developed 1856x1392 at 5006 K, exposure 0.27, black 0.0009, highlight range 0.00, viewfinder cap false, scene EV 13.0, hot pixels 0
+12-12 21:11:36.000 I/TonoTiming( 4170): stage id=1 develop=14811ms
+12-12 21:12:08.700 I/TonoTiming( 4170): stage id=1 finish=32700ms
+12-12 21:12:12.214 I/TonoTiming( 4170): stage id=1 look+lens+save=3511ms
+12-12 21:12:12.214 I/TonoTiming( 4170): saved id=1 t=131950 dt=72146 uri=content://media/external/images/media/1000000019
+12-12 21:12:18.327 I/TonoE2E ( 4170): res-12mp: grid 2px 0.02, 4px 0.06, 8px 0.19 levels (smooth 93%)
+12-12 21:12:18.328 I/TonoE2E ( 4170): | res-12mp | ok | free after 3555 ms, saved after 72146 ms; 1392x1856 (2.6 MP), mean 106, sd 55, RGB 108/109/83; grid 2px 0.02, 4px 0.06, 8px 0.19 levels (smooth 93%) |
+12-12 21:12:27.242 I/TonoTiming( 4170): shutter id=2 t=146978
+12-12 21:12:32.747 I/TonoTiming( 4170): captured id=2 t=152483 dt=5505
+12-12 21:12:46.766 I/Choreographer( 1102): Skipped 55 frames!  The application may be doing too much work on its main thread.
+12-12 21:13:28.581 I/TonoRawMerge( 4170): developed 2624x1968 at 5006 K, exposure 0.27, black 0.0010, highlight range 0.00, viewfinder cap false, scene EV 13.0, hot pixels 0
+12-12 21:14:03.723 I/TonoTiming( 4170): saved id=2 t=243459 dt=96481 uri=content://media/external/images/media/1000000020
+12-12 21:14:09.824 I/TonoE2E ( 4170): res-25mp: grid 2px 0.03, 4px 0.11, 8px 0.29 levels (smooth 95%)
+12-12 21:14:09.824 I/TonoE2E ( 4170): | res-25mp | ok | free after 5505 ms, saved after 96481 ms; 1968x2624 (5.2 MP), mean 106, sd 54, RGB 108/109/83; grid 2px 0.03, 4px 0.11, 8px 0.29 levels (smooth 95%) |
+12-12 21:14:16.155 I/TonoTiming( 4170): shutter id=3 t=255891
+12-12 21:14:22.702 I/TonoTiming( 4170): captured id=3 t=262438 dt=6547
+12-12 21:15:14.599 I/Choreographer( 1102): Skipped 39 frames!  The application may be doing too much work on its main thread.
+12-12 21:15:24.695 I/TonoRawMerge( 4170): developed 3712x2784 at 5006 K, exposure 0.27, black 0.0010, highlight range 0.00, viewfinder cap false, scene EV 13.0, hot pixels 0
+12-12 21:16:19.710 I/TonoTiming( 4170): saved id=3 t=379446 dt=123555 uri=content://media/external/images/media/1000000021
+12-12 21:16:24.698 I/TonoE2E ( 4170): res-50mp: grid 2px 0.05, 4px 0.49, 8px 0.72 levels (smooth 96%)
+12-12 21:16:24.698 I/TonoE2E ( 4170): | res-50mp | ok | free after 6547 ms, saved after 123555 ms; 2784x3712 (10.3 MP), mean 106, sd 54, RGB 108/109/83; grid 2px 0.05, 4px 0.49, 8px 0.72 levels (smooth 96%) |
+12-12 21:16:26.181 I/TonoE2E ( 4170): | res-ratio | ok | 25 MP setting gives 2.00x, 50 MP setting 4.00x the 12 MP pixels |
+12-12 21:16:26.298 I/AndroidRuntime( 4127): VM exiting with result code 0.
