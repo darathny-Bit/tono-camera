@@ -13,7 +13,8 @@
     <string name="lens_off">Lens off</string>
     <string name="lens_no_depth">Lens blur isn\'t working on this phone yet; photo saved with the lens\'s framing, corners and glow only. Details under the sliders icon.</string>
     <string name="brightness">Brightness</string>
-    <string name="locked">AE/AF locked</string>
+    <string name="locked">AE/AF LOCK</string>
+    <string name="metering">Metering</string>
     <string name="need_camera">Tono needs camera access to take photos.</string>
     <string name="settings">Settings</string>
     <string name="update_ready">New build %1$d available · tap to download</string>
