@@ -1,0 +1,127 @@
+12-12 21:11:02.247 D/AndroidRuntime( 3314): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-12 21:11:02.255 I/AndroidRuntime( 3314): Using default boot image
+12-12 21:11:02.256 I/AndroidRuntime( 3314): Leaving lock profiling enabled
+12-12 21:11:02.293 I/Choreographer(  844): Skipped 34 frames!  The application may be doing too much work on its main thread.
+12-12 21:11:02.551 D/AndroidRuntime( 3314): Calling main entry com.android.commands.am.Am
+12-12 21:11:03.123 I/Choreographer(  844): Skipped 32 frames!  The application may be doing too much work on its main thread.
+12-12 21:11:04.220 I/Choreographer( 3367): Skipped 32 frames!  The application may be doing too much work on its main thread.
+12-12 21:11:04.336 I/Choreographer(  844): Skipped 36 frames!  The application may be doing too much work on its main thread.
+12-12 21:11:06.664 I/Choreographer( 3367): Skipped 40 frames!  The application may be doing too much work on its main thread.
+12-12 21:11:08.099 I/Choreographer( 3367): Skipped 85 frames!  The application may be doing too much work on its main thread.
+12-12 21:11:12.565 I/Choreographer(  844): Skipped 189 frames!  The application may be doing too much work on its main thread.
+12-12 21:11:13.808 I/Choreographer(  844): Skipped 51 frames!  The application may be doing too much work on its main thread.
+12-12 21:11:20.375 I/TonoE2E ( 3367): | layout-night | ok | no small targets, overlaps or cut text |
+12-12 21:11:23.355 I/TonoTiming( 3367): shutter id=1 t=71799
+12-12 21:11:34.540 I/TonoTiming( 3367): captured id=1 t=82984 dt=11185
+12-12 21:11:34.667 I/TonoTiming( 3367): stage id=1 queue=0ms
+12-12 21:11:36.201 I/TonoRawMerge( 3367): frames=6 ref=1 size=1856x1392 white=4000.0 black=[64.0, 64.0, 64.0, 64.0]
+12-12 21:12:02.971 I/TonoRawMerge( 3367): effective frames 5.8, scale 15.243902
+12-12 21:12:02.995 I/TonoTiming( 3367): stage id=1 merge=28328ms
+12-12 21:12:22.904 I/TonoRawMerge( 3367): developed 1856x1392 at 5006 K, exposure 0.19, black 0.0026, highlight range 0.00, viewfinder cap false, scene EV 11.8, hot pixels 0
+12-12 21:12:22.948 I/TonoTiming( 3367): stage id=1 develop=19953ms
+12-12 21:12:57.983 I/TonoTiming( 3367): stage id=1 finish=35036ms
+12-12 21:13:00.246 I/TonoTiming( 3367): stage id=1 look+lens+save=2257ms
+12-12 21:13:00.246 I/TonoTiming( 3367): saved id=1 t=168690 dt=96891 uri=content://media/external/images/media/1000000017
+12-12 21:13:04.770 I/TonoE2E ( 3367): night: grid 2px 0.02, 4px 0.06, 8px 0.16 levels (smooth 96%)
+12-12 21:13:04.774 I/TonoE2E ( 3367): | night | ok | free after 11185 ms, saved after 96891 ms; 1392x1856 (2.6 MP), mean 111, sd 21, RGB 112/114/98; grid 2px 0.02, 4px 0.06, 8px 0.16 levels (smooth 96%) |
+12-12 21:13:06.996 I/Choreographer(  844): Skipped 65 frames!  The application may be doing too much work on its main thread.
+12-12 21:13:09.215 I/TonoTiming( 3367): shutter id=2 t=177660
+12-12 21:13:18.860 I/TonoTiming( 3367): captured id=2 t=187304 dt=9644
+12-12 21:13:18.878 I/TonoTiming( 3367): stage id=2 queue=0ms
+12-12 21:13:19.117 I/TonoRawMerge( 3367): frames=6 ref=2 size=1856x1392 white=4000.0 black=[64.0, 64.0, 64.0, 64.0]
+12-12 21:13:27.034 I/TonoRawMerge( 3367): effective frames 5.7, scale 15.243902
+12-12 21:13:27.068 I/TonoTiming( 3367): stage id=2 merge=8189ms
+12-12 21:13:36.562 I/TonoRawMerge( 3367): developed 1856x1392 at 5006 K, exposure 0.19, black 0.0026, highlight range 0.00, viewfinder cap false, scene EV 11.8, hot pixels 0
+12-12 21:13:36.588 I/TonoTiming( 3367): stage id=2 develop=9520ms
+12-12 21:14:00.258 I/TonoTiming( 3367): stage id=2 finish=23670ms
+12-12 21:14:02.709 I/Choreographer( 1098): Skipped 82 frames!  The application may be doing too much work on its main thread.
+12-12 21:14:03.124 I/TonoTiming( 3367): stage id=2 look+lens+save=2865ms
+12-12 21:14:03.124 I/TonoTiming( 3367): saved id=2 t=231568 dt=53908 uri=content://media/external/images/media/1000000020
+12-12 21:14:08.651 I/TonoE2E ( 3367): night-hdr: grid 2px 0.02, 4px 0.06, 8px 0.18 levels (smooth 96%)
+12-12 21:14:08.653 I/TonoE2E ( 3367): | night-hdr | ok | free after 9644 ms, saved after 53908 ms; 1392x1856 (2.6 MP), mean 110, sd 19, RGB 111/112/97; grid 2px 0.02, 4px 0.06, 8px 0.18 levels (smooth 96%) |
+12-12 21:14:10.727 I/Choreographer( 5738): Skipped 31 frames!  The application may be doing too much work on its main thread.
+12-12 21:14:11.569 I/Choreographer( 3367): Skipped 34 frames!  The application may be doing too much work on its main thread.
+12-12 21:14:19.319 I/TonoTiming( 3367): shutter id=3 t=247763
+12-12 21:14:23.244 I/TonoTiming( 3367): captured id=3 t=251688 dt=3925
+12-12 21:14:23.305 I/TonoTiming( 3367): stage id=3 queue=0ms
+12-12 21:14:23.744 I/TonoRawMerge( 3367): frames=3 ref=1 size=1856x1392 white=4000.0 black=[64.0, 64.0, 64.0, 64.0]
+12-12 21:14:33.355 I/TonoRawMerge( 3367): effective frames 2.9, scale 15.243902
+12-12 21:14:33.362 I/TonoTiming( 3367): stage id=3 merge=10057ms
+12-12 21:14:52.494 I/TonoRawMerge( 3367): developed 1856x1392 at 5006 K, exposure 0.28, black 0.0010, highlight range 0.00, viewfinder cap false, scene EV 13.0, hot pixels 0
+12-12 21:14:52.512 I/TonoTiming( 3367): stage id=3 develop=19151ms
+12-12 21:15:31.427 I/TonoTiming( 3367): stage id=3 finish=38915ms
+12-12 21:15:47.933 I/Choreographer( 1098): Skipped 47 frames!  The application may be doing too much work on its main thread.
+12-12 21:15:56.366 I/Choreographer( 1098): Skipped 37 frames!  The application may be doing too much work on its main thread.
+12-12 21:20:11.353 I/TonoTiming( 3367): lens Lumen 28 f/1.4: focus on centre subject, assumed distance, depth 7 ms, total 10722 ms
+12-12 21:20:13.696 I/TonoTiming( 3367): stage id=3 look+lens+save=281248ms
+12-12 21:20:13.696 I/TonoTiming( 3367): saved id=3 t=602140 dt=354377 uri=content://media/external/images/media/1000000021
+12-12 21:20:18.842 I/TonoE2E ( 3367): lens-lumen28-f1.4: grid 2px 0.03, 4px 0.11, 8px 0.28 levels (smooth 95%)
+12-12 21:20:18.845 I/TonoE2E ( 3367): | lens-lumen28-f1.4 | ok | free after 3925 ms, saved after 354377 ms; 1392x1856 (2.6 MP), mean 86, sd 49, RGB 88/90/64; grid 2px 0.03, 4px 0.11, 8px 0.28 levels (smooth 95%) |
+12-12 21:20:21.417 I/Choreographer( 1762): Skipped 41 frames!  The application may be doing too much work on its main thread.
+12-12 21:20:21.984 I/Choreographer( 3367): Skipped 35 frames!  The application may be doing too much work on its main thread.
+12-12 21:20:27.870 I/TonoTiming( 3367): shutter id=4 t=616314
+12-12 21:20:31.380 I/TonoTiming( 3367): captured id=4 t=619824 dt=3510
+12-12 21:20:31.387 I/TonoTiming( 3367): stage id=4 queue=0ms
+12-12 21:20:31.596 I/TonoRawMerge( 3367): frames=3 ref=0 size=1856x1392 white=4000.0 black=[64.0, 64.0, 64.0, 64.0]
+12-12 21:20:35.548 I/TonoRawMerge( 3367): effective frames 2.8, scale 15.243902
+12-12 21:20:35.634 I/TonoTiming( 3367): stage id=4 merge=4247ms
+12-12 21:20:42.868 I/TonoRawMerge( 3367): developed 1856x1392 at 5006 K, exposure 0.28, black 0.0008, highlight range 0.00, viewfinder cap false, scene EV 13.0, hot pixels 0
+12-12 21:20:42.912 I/TonoTiming( 3367): stage id=4 develop=7278ms
+12-12 21:21:07.243 I/TonoTiming( 3367): stage id=4 finish=24331ms
+12-12 21:25:27.761 I/TonoTiming( 3367): lens Lumen 28 f/8: focus on centre subject, assumed distance, depth 0 ms, total 7511 ms
+12-12 21:25:30.029 I/TonoTiming( 3367): stage id=4 look+lens+save=262272ms
+12-12 21:25:30.029 I/TonoTiming( 3367): saved id=4 t=918473 dt=302159 uri=content://media/external/images/media/1000000022
+12-12 21:25:34.051 I/TonoE2E ( 3367): lens-lumen28-f8.0: grid 2px 0.03, 4px 0.10, 8px 0.29 levels (smooth 94%)
+12-12 21:25:34.052 I/TonoE2E ( 3367): | lens-lumen28-f8.0 | ok | free after 3510 ms, saved after 302159 ms; 1392x1856 (2.6 MP), mean 100, sd 54, RGB 102/104/76; grid 2px 0.03, 4px 0.10, 8px 0.29 levels (smooth 94%) |
+12-12 21:25:41.768 I/TonoTiming( 3367): shutter id=5 t=930213
+12-12 21:25:47.090 I/TonoTiming( 3367): captured id=5 t=935534 dt=5321
+12-12 21:25:47.096 I/TonoTiming( 3367): stage id=5 queue=0ms
+12-12 21:25:47.617 I/TonoRawMerge( 3367): frames=5 ref=0 size=1856x1392 white=4000.0 black=[64.0, 64.0, 64.0, 64.0]
+12-12 21:25:54.924 I/TonoRawMerge( 3367): effective frames 4.7, scale 15.243902
+12-12 21:25:54.939 I/TonoTiming( 3367): stage id=5 merge=7843ms
+12-12 21:26:02.781 I/TonoRawMerge( 3367): developed 1856x1392 at 5006 K, exposure 0.27, black 0.0010, highlight range 0.00, viewfinder cap false, scene EV 13.0, hot pixels 0
+12-12 21:26:02.973 I/TonoTiming( 3367): stage id=5 develop=8035ms
+12-12 21:26:11.786 I/TonoTiming( 3367): stage id=5 finish=8812ms
+12-12 21:30:31.840 I/TonoTiming( 3367): lens Nocturne 50 f/1.2: focus on centre subject, assumed distance, depth 0 ms, total 8145 ms
+12-12 21:30:34.778 I/TonoTiming( 3367): stage id=5 look+lens+save=261827ms
+12-12 21:30:34.779 I/TonoTiming( 3367): saved id=5 t=1223223 dt=293010 uri=content://media/external/images/media/1000000023
+12-12 21:30:40.516 I/TonoE2E ( 3367): lens-nocturne50-f1.2: grid 2px 0.04, 4px 0.10, 8px 0.27 levels (smooth 96%)
+12-12 21:30:40.517 I/TonoE2E ( 3367): | lens-nocturne50-f1.2 | ok | free after 5321 ms, saved after 293010 ms; 1392x1856 (2.6 MP), mean 65, sd 40, RGB 69/70/34; grid 2px 0.04, 4px 0.10, 8px 0.27 levels (smooth 96%) |
+12-12 21:30:54.699 I/TonoTiming( 3367): shutter id=6 t=1243144
+12-12 21:30:59.949 I/TonoTiming( 3367): captured id=6 t=1248394 dt=5250
+12-12 21:30:59.962 I/TonoTiming( 3367): stage id=6 queue=0ms
+12-12 21:31:00.234 I/TonoRawMerge( 3367): frames=5 ref=1 size=1856x1392 white=4000.0 black=[64.0, 64.0, 64.0, 64.0]
+12-12 21:31:09.026 I/TonoRawMerge( 3367): effective frames 4.7, scale 15.243902
+12-12 21:31:09.053 I/TonoTiming( 3367): stage id=6 merge=9090ms
+12-12 21:31:16.507 I/TonoRawMerge( 3367): developed 1856x1392 at 5006 K, exposure 0.27, black 0.0010, highlight range 0.00, viewfinder cap false, scene EV 13.0, hot pixels 0
+12-12 21:31:16.524 I/TonoTiming( 3367): stage id=6 develop=7472ms
+12-12 21:31:26.733 I/TonoTiming( 3367): stage id=6 finish=10209ms
+12-12 21:35:55.153 I/TonoTiming( 3367): lens Nocturne 50 f/4: focus on centre subject, assumed distance, depth 0 ms, total 8245 ms
+12-12 21:35:57.209 I/TonoTiming( 3367): stage id=6 look+lens+save=269761ms
+12-12 21:35:57.211 I/TonoTiming( 3367): saved id=6 t=1545656 dt=302512 uri=content://media/external/images/media/1000000024
+12-12 21:36:02.500 I/TonoE2E ( 3367): lens-nocturne50-f4.0: grid 2px 0.03, 4px 0.11, 8px 0.30 levels (smooth 96%)
+12-12 21:36:02.500 I/TonoE2E ( 3367): | lens-nocturne50-f4.0 | ok | free after 5250 ms, saved after 302512 ms; 1392x1856 (2.6 MP), mean 77, sd 48, RGB 80/83/44; grid 2px 0.03, 4px 0.11, 8px 0.30 levels (smooth 96%) |
+12-12 21:36:05.391 I/Choreographer( 5738): Skipped 38 frames!  The application may be doing too much work on its main thread.
+12-12 21:36:15.236 I/TonoTiming( 3367): shutter id=7 t=1563680
+12-12 21:36:20.596 I/TonoTiming( 3367): captured id=7 t=1569040 dt=5360
+12-12 21:36:20.602 I/TonoTiming( 3367): stage id=7 queue=0ms
+12-12 21:36:20.888 I/TonoRawMerge( 3367): frames=5 ref=2 size=1856x1392 white=4000.0 black=[64.0, 64.0, 64.0, 64.0]
+12-12 21:36:28.354 I/TonoRawMerge( 3367): effective frames 4.7, scale 15.243902
+12-12 21:36:28.425 I/TonoTiming( 3367): stage id=7 merge=7823ms
+12-12 21:36:36.972 I/TonoRawMerge( 3367): developed 1856x1392 at 5006 K, exposure 0.28, black 0.0010, highlight range 0.00, viewfinder cap false, scene EV 13.0, hot pixels 0
+12-12 21:36:36.989 I/TonoTiming( 3367): stage id=7 develop=8564ms
+12-12 21:36:46.111 I/TonoTiming( 3367): stage id=7 finish=9123ms
+12-12 21:41:15.885 I/TonoTiming( 3367): lens Nocturne 50 f/4: focus on centre subject, assumed distance, depth 0 ms, total 7818 ms
+12-12 21:41:17.916 I/TonoTiming( 3367): stage id=7 look+lens+save=271449ms
+12-12 21:41:17.917 I/TonoTiming( 3367): saved id=7 t=1866361 dt=302681 uri=content://media/external/images/media/1000000025
+12-12 21:41:21.253 I/TonoE2E ( 3367): lens-plain-f2: grid 2px 0.03, 4px 0.10, 8px 0.30 levels (smooth 96%)
+12-12 21:41:21.254 I/TonoE2E ( 3367): | lens-plain-f2 | ok | free after 5360 ms, saved after 302681 ms; 1392x1856 (2.6 MP), mean 75, sd 47, RGB 78/80/41; grid 2px 0.03, 4px 0.10, 8px 0.30 levels (smooth 96%) |
+12-12 21:41:25.707 I/Choreographer( 3367): Skipped 42 frames!  The application may be doing too much work on its main thread.
+12-12 21:41:29.001 I/TonoTiming( 3367): shutter id=8 t=1877445
+12-12 21:41:37.421 I/TonoTiming( 3367): captured id=8 t=1885866 dt=8421
+12-12 21:42:48.269 I/TonoRawMerge( 3367): developed 3712x2784 at 5006 K, exposure 0.27, black 0.0010, highlight range 0.00, viewfinder cap false, scene EV 13.0, hot pixels 0
+12-12 21:48:02.250 I/TonoTiming( 3367): lens Nocturne 50 f/2: focus on centre subject, assumed distance, depth 265988 ms, total 276037 ms
+12-12 21:48:04.126 I/TonoTiming( 3367): saved id=8 t=2272570 dt=395125 uri=content://media/external/images/media/1000000026
+12-12 21:48:10.807 I/TonoE2E ( 3367): lens-nocturne50-50mp: grid 2px 0.04, 4px 0.26, 8px 0.49 levels (smooth 96%)
+12-12 21:48:10.807 I/TonoE2E ( 3367): | lens-nocturne50-50mp | ok | free after 8421 ms, saved after 395125 ms; 1336x1782 (2.4 MP), mean 71, sd 44, RGB 74/76/38; grid 2px 0.04, 4px 0.26, 8px 0.49 levels (smooth 96%) |
+12-12 21:48:13.132 I/AndroidRuntime( 3314): VM exiting with result code 0.
