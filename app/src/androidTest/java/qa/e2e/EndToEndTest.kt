@@ -584,12 +584,13 @@ class EndToEndTest {
 
         // Lens picker, then each lens style and the dial on each one.
         click(R.id.btnLensStyle); audit("lens-picker")
-        for ((i, name) in listOf(1 to "lumen28", 2 to "nocturne50")) {
+        // A new lens style starts at the last aperture used, so each one moves to a different stop.
+        for ((i, name, f) in listOf(Triple(1, "lumen28", 2.8), Triple(2, "nocturne50", 4.0))) {
             onUi { a -> (a.findViewById<ViewGroup>(R.id.lensBar)).getChildAt(i)?.performClick() }
             Thread.sleep(1500); alive("lens $name")
-            onUi { a -> wheel(a).settle(wheel(a).indexOf(2.8)) }
+            onUi { a -> wheel(a).settle(wheel(a).indexOf(f)) }
             Thread.sleep(300)
-            assertEquals("dial sets the $name aperture", "2.8", prefs.getString("aperture_$name", null)?.toDouble()?.let { "%.1f".format(java.util.Locale.US, it) })
+            assertEquals("dial sets the $name aperture", f, prefs.getString("aperture_$name", null)?.toDouble() ?: 0.0, 0.01)
             audit("lens-$name")
             click(R.id.btnLensStyle)
         }
