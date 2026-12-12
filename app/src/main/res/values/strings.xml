@@ -31,4 +31,8 @@ This version: %1$s</string>
     <string name="night_hold">Hold still…</string>
     <string name="saving_photos">Saving photos…</string>
     <string name="saving_channel">Saving photos</string>
+    <string name="lens_style">Lens style</string>
+    <string name="lens_style_none">Lens</string>
+    <string name="dial_mode">Dial: aperture or brightness</string>
+    <string name="brightness_reset">Reset brightness</string>
 </resources>

@@ -5,4 +5,20 @@
         <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
         <item name="android:scaleType">center</item>
     </style>
+
+    <!-- Lens style and look chips in the top bar: 48 dp touch target, 34 dp pill. -->
+    <style name="TopChip">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:background">@drawable/bg_chip_top</item>
+        <item name="android:drawablePadding">6dp</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:textColor">@color/fg</item>
+        <item name="android:textSize">13sp</item>
+    </style>
 </resources>

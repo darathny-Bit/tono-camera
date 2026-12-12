@@ -118,7 +118,29 @@ class EndToEndTest {
         assertFalse("Tono closed ($where)", finishing)
     }
 
+    /** The emulator sometimes shows a system "isn't responding" dialog (Pixel Launcher): press Wait so it isn't in the screenshot. */
+    private fun dismissSystemDialogs() {
+        try {
+            val ua = inst.uiAutomation
+            val info = ua.serviceInfo
+            if (info.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS == 0) {
+                info.flags = info.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                ua.serviceInfo = info
+            }
+            for (w in ua.windows) {
+                val root = w.root ?: continue
+                if (root.findAccessibilityNodeInfosByText("isn't responding").isNullOrEmpty()) continue
+                var node = root.findAccessibilityNodeInfosByText("Wait").firstOrNull() ?: continue
+                while (!node.isClickable) node = node.parent ?: break
+                node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+                Log.i(TAG, "pressed Wait on a system dialog")
+                Thread.sleep(500)
+            }
+        } catch (t: Throwable) { Log.w(TAG, "dialog check", t) }
+    }
+
     private fun screenshot(name: String) {
+        dismissSystemDialogs()
         try {
             val bmp = inst.uiAutomation.takeScreenshot() ?: return
             File(outDir, "screen-$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -336,10 +358,13 @@ class EndToEndTest {
 
     @Test fun a08_lensBarAndRing() {
         launch { it.putInt("resLevel", 0) }
-        // Lens bar chips: Off, Lumen 28, Nocturne 50; each must rebind without a crash.
+        // Lens picker (top bar chip) choices: Off, Lumen 28, Nocturne 50; each must rebind without a crash.
         for (i in listOf(1, 2, 0, 2)) {
+            click(R.id.btnLensStyle)
+            onUi { a -> assertTrue("lens picker opens", a.findViewById<View>(R.id.lensBar).visibility == View.VISIBLE) }
             onUi { a -> (a.findViewById<ViewGroup>(R.id.lensBar)).getChildAt(i)?.performClick() }
             Thread.sleep(1500); alive("lens chip $i")
+            onUi { a -> assertTrue("lens picker closes after a choice", a.findViewById<View>(R.id.lensBar).visibility != View.VISIBLE) }
         }
         screenshot("lens-bar-nocturne")
         layoutAudit("photo-lens")
@@ -549,6 +574,104 @@ class EndToEndTest {
         close()
     }
 
+    /**
+     * Darath, 2026-12-12: "make the UI and UX impeccable". A tour of every screen state, portrait
+     * and landscape, with a screenshot and a layout audit each (no overlaps, no targets under 44 dp,
+     * no cut-off labels), plus the dial: aperture on every lens style and the plain ring, brightness
+     * after a tap, in Night, Video and on the front camera.
+     */
+    @Test fun a22_uiTour() {
+        val problems = ArrayList<String>()
+        fun audit(name: String) { Thread.sleep(500); screenshot("ui-$name"); problems += layoutAudit("ui-$name").map { "$name: $it" } }
+        fun tapPreview() = onUi { a ->
+            val p = a.findViewById<View>(R.id.preview)
+            val t = SystemClock.uptimeMillis()
+            val down = android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, p.width / 2f, p.height / 3f, 0)
+            val up = android.view.MotionEvent.obtain(t, t + 50, android.view.MotionEvent.ACTION_UP, p.width / 2f, p.height / 3f, 0)
+            p.dispatchTouchEvent(down); p.dispatchTouchEvent(up); down.recycle(); up.recycle()
+        }
+        fun wheel(a: MainActivity) = a.findViewById<app.tono.camera.ApertureWheel>(R.id.apertureWheel)
+
+        launch { it.putInt("resLevel", 0).putBoolean("grid", true) }
+        audit("photo-grid")
+        // Nothing the grid avoids may sit inside the top bar, and the lens chip lives in the top bar.
+        onUi { a ->
+            val bar = Rect(); a.findViewById<View>(R.id.topBar).getGlobalVisibleRect(bar)
+            val chip = Rect(); a.findViewById<View>(R.id.btnLensStyle).getGlobalVisibleRect(chip)
+            assertTrue("lens chip sits in the top bar", bar.contains(chip))
+            val pv = Rect(); a.findViewById<View>(R.id.preview).getGlobalVisibleRect(pv)
+            val dial = Rect(); a.findViewById<View>(R.id.dialRow).getGlobalVisibleRect(dial)
+            if (dial.top < pv.bottom - 2) problems += "dial row overlaps the viewfinder by ${pv.bottom - dial.top} px"
+        }
+
+        // Lens picker, then each lens style and the dial on each one.
+        click(R.id.btnLensStyle); audit("lens-picker")
+        // A new lens style starts at the last aperture used, so each one moves to a different stop.
+        for ((i, name, f) in listOf(Triple(1, "lumen28", 2.8), Triple(2, "nocturne50", 4.0))) {
+            onUi { a -> (a.findViewById<ViewGroup>(R.id.lensBar)).getChildAt(i)?.performClick() }
+            Thread.sleep(1500); alive("lens $name")
+            onUi { a -> wheel(a).settle(wheel(a).indexOf(f)) }
+            Thread.sleep(300)
+            assertEquals("dial sets the $name aperture", f, prefs.getString("aperture_$name", null)?.toDouble() ?: 0.0, 0.01)
+            audit("lens-$name")
+            click(R.id.btnLensStyle)
+        }
+        onUi { a -> (a.findViewById<ViewGroup>(R.id.lensBar)).getChildAt(0)?.performClick() }
+        Thread.sleep(1500)
+        // Plain ring (no lens style): f/2, then back to Off.
+        onUi { a -> wheel(a).settle(wheel(a).indexOf(2.0)) }
+        Thread.sleep(300)
+        assertEquals("plain ring", "2.0", prefs.getString("aperture_plain", null))
+        audit("plain-ring-f2")
+        onUi { a -> wheel(a).settle(wheel(a).indexOf(0.0)) }
+
+        // Tap the viewfinder: the dial switches to brightness; +1 on the dial reaches the camera.
+        tapPreview()
+        Thread.sleep(600)
+        audit("tap-focus-brightness")
+        onUi { a -> wheel(a).settle(wheel(a).indexOf(1.0)) }
+        Thread.sleep(800)
+        var index = 0
+        onUi { a -> index = a.cameraForTests()?.cameraInfo?.exposureState?.exposureCompensationIndex ?: 0 }
+        record("ui-brightness-dial", if (index > 0) "ok" else "WARN", "exposure index after +1 on the dial: $index")
+        audit("brightness-plus1")
+        click(R.id.btnEvReset)
+        Thread.sleep(400)
+        // After 4 s untouched it goes back to the aperture.
+        Thread.sleep(4500)
+        audit("dial-back-to-aperture")
+        // The dial button switches by hand.
+        click(R.id.btnDialMode); Thread.sleep(400); audit("dial-brightness-by-hand")
+        click(R.id.btnDialMode); Thread.sleep(400)
+
+        // Drop-downs.
+        click(R.id.btnMore); audit("quick-panel")
+        click(R.id.btnWb); audit("wb-picker")
+        click(R.id.btnWb); click(R.id.btnMore)
+        click(R.id.btnLook); audit("look-picker"); click(R.id.btnLook)
+        click(R.id.btnMore); click(R.id.btnCurve); audit("curve-editor"); click(R.id.btnCurve)
+        click(R.id.btnColour); audit("colour-panel"); click(R.id.btnColour)
+        onUi { a -> if (a.findViewById<View>(R.id.quickPanel).visibility == View.VISIBLE) a.findViewById<View>(R.id.btnMore).performClick() }
+
+        // Landscape: icons turn, nothing overlaps.
+        onUi { a -> a.simulateRotation(android.view.Surface.ROTATION_90) }
+        Thread.sleep(400)
+        audit("landscape-photo")
+        click(R.id.btnMore); audit("landscape-quick-panel"); click(R.id.btnMore)
+        onUi { a -> a.simulateRotation(android.view.Surface.ROTATION_0) }
+
+        // Night, Video and the front camera: brightness on the dial (no aperture there).
+        mode(0); audit("night")
+        mode(2); audit("video")
+        mode(1)
+        click(R.id.btnSwitch); waitForPreview("front camera"); audit("front-camera")
+        click(R.id.btnSwitch); waitForPreview("back camera")
+        alive("ui tour")
+        close()
+        record("ui-tour", if (problems.isEmpty()) "ok" else "FAIL", if (problems.isEmpty()) "every screen clean" else problems.joinToString("; "))
+        assertTrue("UI problems: " + problems.joinToString("; "), problems.isEmpty())
+    }
+
     // ------------------------------------------------------------------ layout audit
 
     private fun findText(v: View, text: String): View? {
@@ -558,7 +681,7 @@ class EndToEndTest {
     }
 
     /** Touch targets under 44 dp and controls that overlap each other, on screen right now. */
-    private fun layoutAudit(where: String) {
+    private fun layoutAudit(where: String): List<String> {
         val notes = ArrayList<String>()
         onUi { a ->
             val d = a.resources.displayMetrics.density
@@ -571,6 +694,11 @@ class EndToEndTest {
                 if (!v.getGlobalVisibleRect(rect)) { if (v.hasOnClickListeners()) notes += "off screen: ${label(a, v)}"; if (v !is ViewGroup) return }
                 if (v.hasOnClickListeners() && rect.width() > 0 && rect.height() > 0 && v.alpha > 0.05f) targets += v to rect
                 if (v.hasOnClickListeners() && rect.bottom > screen.bottom + 2) notes += "below the screen edge: ${label(a, v)}"
+                // Text cut short (ellipsized) or clipped by its own box.
+                if (v is TextView && v.layout != null && v.text.isNotEmpty()) {
+                    val lay = v.layout
+                    if ((0 until lay.lineCount).any { lay.getEllipsisCount(it) > 0 }) notes += "text cut short: ${label(a, v)}"
+                }
                 if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
             }
             walk(a.window.decorView)
@@ -586,8 +714,10 @@ class EndToEndTest {
                 if (x.intersect(r2) && x.width() > 2 && x.height() > 2) notes += "overlap: ${label(a, v1)} and ${label(a, v2)} (%dx%d px)".format(x.width(), x.height())
             }
         }
-        record("layout-$where", if (notes.any { it.startsWith("overlap") || it.startsWith("off") }) "WARN" else "info",
-            if (notes.isEmpty()) "no small targets or overlaps" else notes.joinToString("; "))
+        val bad = notes.filter { it.startsWith("overlap") || it.startsWith("off") || it.startsWith("small") || it.startsWith("text cut") }
+        record("layout-$where", if (bad.isNotEmpty()) "WARN" else "ok",
+            if (notes.isEmpty()) "no small targets, overlaps or cut text" else notes.joinToString("; "))
+        return bad
     }
 
     private fun isAncestor(a: View, b: View): Boolean {
